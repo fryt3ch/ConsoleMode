@@ -658,6 +658,8 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
                     AppLogger.Warn("HDMI switch failed - switch manually.");
                 }
             }
+
+            await DelayAsync(1000, cancellationToken).ConfigureAwait(false);
         }
 
         var consoleProfileName = ProfileDisplayName(_settings.ConsoleMode);

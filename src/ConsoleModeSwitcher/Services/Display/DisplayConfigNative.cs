@@ -10,9 +10,7 @@ internal static class DisplayConfigNative
 
     public const uint SdcUseSuppliedDisplayConfig = 0x00000020;
     public const uint SdcApply = 0x00000080;
-    public const uint SdcNoOptimization = 0x00000100;
     public const uint SdcSaveToDatabase = 0x00000200;
-    public const uint SdcAllowChanges = 0x00000400;
 
     public const int ErrorSuccess = 0;
     public const int ErrorInsufficientBuffer = 122;
@@ -22,7 +20,6 @@ internal static class DisplayConfigNative
     public const uint PathActive = 0x00000001;
     public const uint ModeIdxInvalid = 0xFFFFFFFF;
 
-    public const uint SdcTopologyExtend = 0x00000004;
     public const uint CdsUpdaterRegistry = 0x00000001;
 
     private const uint DeviceInfoGetSourceName = 1;
@@ -408,30 +405,19 @@ internal static class DisplayConfigNative
         return false;
     }
 
-    public static bool TrySetTopologyExtend(out int error)
-    {
-        error = SetDisplayConfig(0, null!, 0, null!, SdcApply | SdcTopologyExtend);
-        return error == ErrorSuccess;
-    }
-
     public static bool TrySet(PathInfo[] paths, ModeInfo[] modes, out int error)
     {
-        var flags = SdcApply | SdcUseSuppliedDisplayConfig | SdcSaveToDatabase | SdcNoOptimization;
+        var flags = SdcApply | SdcUseSuppliedDisplayConfig | SdcSaveToDatabase;
+
+        AppLogger.Info(
+            $"SetDisplayConfig: {paths.Length} path(s), {modes.Length} mode(s), flags=0x{flags:X}.");
 
         error = SetDisplayConfig((uint)paths.Length, paths, (uint)modes.Length, modes, flags);
-        if (error == ErrorSuccess)
+
+        if (error != ErrorSuccess)
         {
-            return true;
+            AppLogger.Warn($"SetDisplayConfig failed ({error}).");
         }
-
-        AppLogger.Warn($"SetDisplayConfig failed ({error}); retrying with SDC_ALLOW_CHANGES.");
-
-        error = SetDisplayConfig(
-            (uint)paths.Length,
-            paths,
-            (uint)modes.Length,
-            modes,
-            flags | SdcAllowChanges);
 
         return error == ErrorSuccess;
     }
@@ -541,14 +527,15 @@ internal static class DisplayConfigNative
             DeviceName = string.Empty,
             FormName = string.Empty,
             Size = (ushort)Marshal.SizeOf<DevMode>(),
-            Fields = FieldPosition | FieldBitsPerPel | FieldPelsWidth | FieldPelsHeight | FieldDisplayFrequency,
-            PositionX = 0,
-            PositionY = 0,
+            Fields = FieldBitsPerPel | FieldPelsWidth | FieldPelsHeight | FieldDisplayFrequency,
             BitsPerPel = 32,
             PelsWidth = width,
             PelsHeight = height,
             DisplayFrequency = refreshHz,
         };
+
+        AppLogger.Info(
+            $"ChangeDisplaySettingsEx: {gdiDeviceName} {width}x{height}@{refreshHz}.");
 
         error = ChangeDisplaySettingsEx(gdiDeviceName, ref devMode, IntPtr.Zero, CdsUpdaterRegistry, IntPtr.Zero);
         return error == 0;
@@ -588,7 +575,6 @@ internal static class DisplayConfigNative
     }
 
     private const uint DisplayFlagsInterlaced = 0x00000002;
-    private const uint FieldPosition = 0x00000020;
     private const uint FieldBitsPerPel = 0x00040000;
     private const uint FieldPelsWidth = 0x00080000;
     private const uint FieldPelsHeight = 0x00100000;

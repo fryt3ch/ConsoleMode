@@ -11,6 +11,10 @@ public static class AppPaths
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         RootDirectoryName);
 
+    public static string InstallDir { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        RootDirectoryName);
+
     public static string LegacyRoot { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         LegacyRootDirectoryName);

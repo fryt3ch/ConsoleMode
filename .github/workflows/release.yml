@@ -3,7 +3,19 @@ name: Release
 on:
   push:
     branches: [main]
+    paths:
+      - 'src/ConsoleMode/**'
+      - 'ConsoleMode.sln'
   workflow_dispatch:
+    inputs:
+      winget_publish:
+        description: 'Publish this release to winget'
+        type: choice
+        options:
+          - auto
+          - publish
+          - skip
+        default: auto
 
 permissions:
   contents: write
@@ -18,16 +30,71 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Set version
+        shell: pwsh
+        run: |
+          $version = "2.1.0.${{ github.run_number }}"
+          "VERSION=$version" >> $env:GITHUB_ENV
+
       - name: Publish
-        run: dotnet publish src/ConsoleMode/ConsoleMode.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o publish
+        run: dotnet publish src/ConsoleMode/ConsoleMode.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:Version=${{ env.VERSION }} -o publish
 
       - name: Zip
         run: Compress-Archive -Path publish\* -DestinationPath ConsoleMode-win-x64.zip -Force
 
+      - name: Hash
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Algorithm SHA256 -Path "ConsoleMode-win-x64.zip").Hash
+          "SHA256=$hash" >> $env:GITHUB_ENV
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: 2.0.0.${{ github.run_number }}
-          name: 2.0.0.${{ github.run_number }}
+          tag_name: ${{ env.VERSION }}
+          name: ${{ env.VERSION }}
           files: ConsoleMode-win-x64.zip
           generate_release_notes: true
+
+      - name: Generate winget manifests
+        shell: pwsh
+        run: |
+          $repoUrl = "${{ github.server_url }}/${{ github.repository }}"
+          $assetUrl = "$repoUrl/releases/download/$env:VERSION/ConsoleMode-win-x64.zip"
+          ./scripts/generate-winget-manifests.ps1 `
+            -Version $env:VERSION `
+            -InstallerUrl $assetUrl `
+            -InstallerSha256 $env:SHA256 `
+            -RepositoryUrl $repoUrl `
+            -OutputDir winget-manifests
+
+      - name: Upload winget manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifests-${{ env.VERSION }}
+          path: winget-manifests
+
+      - name: Setup .NET 6 runtime for wingetcreate
+        if: ${{ inputs.winget_publish == 'publish' || (inputs.winget_publish != 'skip' && vars.WINGET_AUTOPUBLISH == 'true') }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+
+      - name: Submit to winget
+        if: ${{ inputs.winget_publish == 'publish' || (inputs.winget_publish != 'skip' && vars.WINGET_AUTOPUBLISH == 'true') }}
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINGET_TOKEN)) {
+            Write-Host 'WINGET_TOKEN secret is not configured - skipping winget publish.'
+            exit 0
+          }
+
+          $wingetCreate = Join-Path $env:RUNNER_TEMP 'wingetcreate.exe'
+          Invoke-WebRequest -Uri 'https://aka.ms/wingetcreate/latest' -OutFile $wingetCreate
+          $manifestDir = Join-Path $env:GITHUB_WORKSPACE "winget-manifests/manifests/f/frytech/ConsoleMode/$env:VERSION"
+          & $wingetCreate submit --token $env:WINGET_TOKEN --prtitle "Update frytech.ConsoleMode to $env:VERSION" --no-open $manifestDir
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }

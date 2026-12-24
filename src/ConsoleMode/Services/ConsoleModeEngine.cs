@@ -1,51 +1,29 @@
 using ConsoleMode.Engine;
 using ConsoleMode.Features.Display.Profiles;
+using ConsoleMode.Features.Tv;
 using ConsoleMode.Infrastructure;
 
 namespace ConsoleMode.Services;
 
-public enum EngineMode
-{
-    Desktop,
-    Console,
-}
-
-public sealed record EngineState(
-    bool MonitoringEnabled,
-    EngineMode Mode,
-    string? GameProfile,
-    string? GameKey)
-{
-    public bool IsConsole => Mode == EngineMode.Console;
-}
-
 public sealed class ConsoleModeEngine : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly RuleIndex _ruleIndex = new();
+    private readonly GameProfileTracker _gameProfiles;
+    private readonly FrontendWatchdog _frontendWatchdog;
+    private readonly WinHoldOverride _winHoldOverride;
+    private readonly ModeTransitionCoordinator _transitions;
 
     private AppSettings _settings;
     private ILauncherProvider _launcher;
-    private readonly ProfileStore _profiles;
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
 
     private EngineMode _mode = EngineMode.Desktop;
     private bool _monitoringEnabled;
-    private string? _activeGameProfile;
-    private string? _activeGameProfileName;
-    private string? _activeGameKey;
-    private bool _frontendSeen;
-    private DateTime? _frontendMissingStart;
-    private bool _frontendWaitLogged;
     private bool _manualOverride;
     private bool _announcedController;
     private DateTime? _disconnectStart;
-    private DateTime? _winHoldStart;
     private DateTime _lastConsoleAttempt = DateTime.MinValue;
-    private int _winLastShown = -1;
-    private DisplayProfileFile? _desktopProfileSnapshot;
-    private bool _consoleProfileMissingWarned;
 
     private EngineState _state;
     private bool _disposed;
@@ -53,10 +31,15 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
     public ConsoleModeEngine(AppSettings settings, Dictionary<string, string> rules, ProfileStore profiles)
     {
         _settings = settings;
-        _profiles = profiles;
         _launcher = LauncherRegistry.Get(settings.Launcher);
         _monitoringEnabled = settings.MonitoringEnabled;
-        _ruleIndex.Update(rules);
+
+        _gameProfiles = new GameProfileTracker(profiles);
+        _frontendWatchdog = new FrontendWatchdog();
+        _winHoldOverride = new WinHoldOverride();
+        _transitions = new ModeTransitionCoordinator(profiles, new TvController());
+        _gameProfiles.UpdateRules(rules);
+
         _state = new EngineState(_monitoringEnabled, EngineMode.Desktop, null, null);
     }
 
@@ -135,20 +118,18 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         _launcher = LauncherRegistry.Get(settings.Launcher);
         _monitoringEnabled = settings.MonitoringEnabled;
         _mode = EngineMode.Desktop;
-        _activeGameProfile = null;
-        _activeGameProfileName = null;
-        _activeGameKey = null;
-        ResetFrontendTracking();
+
+        _gameProfiles.Reset();
+        _frontendWatchdog.Reset();
+        _winHoldOverride.Reset();
+        _transitions.Reset();
         _manualOverride = false;
         _announcedController = false;
         _disconnectStart = null;
-        _winHoldStart = null;
-        _winLastShown = -1;
-        _desktopProfileSnapshot = null;
-        _consoleProfileMissingWarned = false;
+
         _launcher.CancelPending();
         AudioSwitchService.ClearPending();
-        _ruleIndex.Update(rules);
+        _gameProfiles.UpdateRules(rules);
 
         Start();
     }
@@ -161,8 +142,8 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
             _settings = settings;
             _launcher = LauncherRegistry.Get(settings.Launcher);
             _monitoringEnabled = settings.MonitoringEnabled;
-            _consoleProfileMissingWarned = false;
-            _ruleIndex.Update(rules);
+            _transitions.ResetConsoleProfileWarning();
+            _gameProfiles.UpdateRules(rules);
         }
         finally
         {
@@ -177,7 +158,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            _ruleIndex.Update(rules);
+            _gameProfiles.UpdateRules(rules);
         }
         finally
         {
@@ -199,13 +180,11 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
 
             _monitoringEnabled = enabled;
             _disconnectStart = null;
-            _winHoldStart = null;
-            _winLastShown = -1;
+            _winHoldOverride.Reset();
             _announcedController = false;
             _manualOverride = false;
-            _consoleProfileMissingWarned = false;
-            _frontendMissingStart = null;
-            _frontendWaitLogged = false;
+            _transitions.ResetConsoleProfileWarning();
+            _frontendWatchdog.ClearGraceTimers();
 
             if (!enabled && _mode == EngineMode.Console)
             {
@@ -293,9 +272,10 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
 
     private async Task TickAsync(bool heavy, CancellationToken cancellationToken)
     {
-        if (heavy)
+        if (heavy &&
+            await _gameProfiles.UpdateAsync(_settings, _launcher, _mode, cancellationToken).ConfigureAwait(false))
         {
-            await UpdateGameProfileStateAsync(cancellationToken).ConfigureAwait(false);
+            PublishState();
         }
 
         if (_mode == EngineMode.Console)
@@ -303,86 +283,19 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
             AudioSwitchService.ProcessPending();
         }
 
-        var winHeld = NativeKeys.IsWinHeld();
-
-        if (winHeld && _mode == EngineMode.Console)
+        if (_winHoldOverride.Tick(_settings, _mode == EngineMode.Console))
         {
-            if (_winHoldStart is null)
-            {
-                _winHoldStart = DateTime.Now;
-                _winLastShown = -1;
-                AppLogger.Info($"Win key held - release after {_settings.WinHoldSeconds}s to exit Console Mode.");
-            }
-            else
-            {
-                var remaining = _settings.WinHoldSeconds - (int)Math.Floor((DateTime.Now - _winHoldStart.Value).TotalSeconds);
-                if (remaining != _winLastShown && remaining > 0)
-                {
-                    _winLastShown = remaining;
-                    AppLogger.Info($"Win override in {remaining}...");
-                }
-            }
-        }
-        else if (_winHoldStart is not null)
-        {
-            var heldFor = Math.Round((DateTime.Now - _winHoldStart.Value).TotalSeconds, 1);
-            if (heldFor < _settings.WinHoldSeconds)
-            {
-                AppLogger.Info($"Win released after {heldFor}s - cancelled.");
-            }
-
-            _winHoldStart = null;
-            _winLastShown = -1;
-        }
-
-        if (_mode == EngineMode.Console &&
-            _winHoldStart is not null &&
-            (DateTime.Now - _winHoldStart.Value).TotalSeconds >= _settings.WinHoldSeconds)
-        {
-            AppLogger.Info("Win override triggered - exiting Console Mode.");
             await EnterDesktopCoreAsync("win override", cancellationToken).ConfigureAwait(false);
             _manualOverride = true;
-            _winHoldStart = null;
-            _winLastShown = -1;
             PublishState();
         }
 
-        if (_launcher.RequiresFrontend(_settings) && _mode == EngineMode.Console)
+        if (_frontendWatchdog.Tick(_settings, _launcher, _mode))
         {
-            if (_launcher.IsConsoleFrontendRunning(_settings))
-            {
-                _frontendSeen = true;
-                _frontendMissingStart = null;
-                _frontendWaitLogged = false;
-            }
-            else if (_frontendSeen || !_launcher.IsRunning(_settings))
-            {
-                var now = DateTime.Now;
-                _frontendMissingStart ??= now;
-                var grace = _frontendSeen
-                    ? _launcher.FrontendCloseGrace
-                    : _launcher.FrontendStartupGrace;
-                var missingFor = now - _frontendMissingStart.Value;
-
-                if (missingFor >= grace)
-                {
-                    AppLogger.Info($"{_launcher.DisplayName} closed - switching to Desktop Mode.");
-                    await EnterDesktopCoreAsync("launcher closed", cancellationToken).ConfigureAwait(false);
-                    ResetFrontendTracking();
-                    _manualOverride = false;
-                    PublishState();
-                }
-                else if (!_frontendWaitLogged)
-                {
-                    _frontendWaitLogged = true;
-                    AppLogger.Info($"Waiting for {_launcher.DisplayName} frontend (grace {Math.Max(1, Math.Round(grace.TotalSeconds))}s)...");
-                }
-            }
-            else
-            {
-                _frontendMissingStart = null;
-                _frontendWaitLogged = false;
-            }
+            await EnterDesktopCoreAsync("launcher closed", cancellationToken).ConfigureAwait(false);
+            _frontendWatchdog.Reset();
+            _manualOverride = false;
+            PublishState();
         }
 
         var connected = XInput.IsControllerConnected();
@@ -441,7 +354,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         else
         {
             _announcedController = false;
-            _consoleProfileMissingWarned = false;
+            _transitions.ResetConsoleProfileWarning();
 
             if (_mode == EngineMode.Console)
             {
@@ -462,84 +375,6 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         }
     }
 
-    private async Task UpdateGameProfileStateAsync(CancellationToken cancellationToken)
-    {
-        if (_mode != EngineMode.Console)
-        {
-            if (_activeGameProfile is not null)
-            {
-                _activeGameProfile = null;
-                _activeGameProfileName = null;
-                _activeGameKey = null;
-                PublishState();
-            }
-
-            return;
-        }
-
-        var target = GetActiveGameTarget();
-
-        if (target is not null)
-        {
-            if (string.Equals(_activeGameKey, target.Value.Key, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-
-            if (string.Equals(_activeGameProfile, target.Value.Profile, StringComparison.OrdinalIgnoreCase))
-            {
-                _activeGameKey = target.Value.Key;
-                PublishState();
-                return;
-            }
-
-            var profileName = ProfileDisplayName(target.Value.Profile);
-
-            if (!_profiles.Exists(target.Value.Profile))
-            {
-                AppLogger.Warn($"Game profile not found: {profileName}");
-                _activeGameProfile = target.Value.Profile;
-                _activeGameProfileName = profileName;
-                _activeGameKey = target.Value.Key;
-                PublishState();
-                return;
-            }
-
-            AppLogger.Info($"Game detected: {target.Value.Key} - applying profile {profileName}.");
-            if (!_profiles.TryApply(target.Value.Profile, out var gameProfileError))
-            {
-                AppLogger.Warn($"Failed to apply game profile '{profileName}': {gameProfileError}");
-            }
-
-            await DelayAsync(1000, cancellationToken).ConfigureAwait(false);
-            _activeGameProfile = target.Value.Profile;
-            _activeGameProfileName = profileName;
-            _activeGameKey = target.Value.Key;
-            PublishState();
-        }
-        else if (_activeGameProfile is not null)
-        {
-            var consoleProfileName = ProfileDisplayName(_settings.ConsoleMode);
-            AppLogger.Info($"Game exited - restoring profile {consoleProfileName}.");
-            if (!_profiles.TryApply(_settings.ConsoleMode, out var restoreError))
-            {
-                AppLogger.Warn($"Failed to restore console profile '{consoleProfileName}': {restoreError}");
-            }
-
-            await DelayAsync(1000, cancellationToken).ConfigureAwait(false);
-            _activeGameProfile = null;
-            _activeGameProfileName = null;
-            _activeGameKey = null;
-            PublishState();
-        }
-    }
-
-    private GameRuleTarget? GetActiveGameTarget()
-    {
-        var launcherKey = _launcher.GetRunningGameKey(_settings);
-        return _ruleIndex.Resolve(launcherKey, ProcessProbe.IsProcessRunning);
-    }
-
     private async Task<bool> TryEnterConsoleAsync(string reason, CancellationToken cancellationToken)
     {
         if ((DateTime.Now - _lastConsoleAttempt).TotalSeconds < 3)
@@ -555,102 +390,13 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
     {
         AppLogger.Info($"Entering Console Mode ({reason}).");
         _launcher.CancelPending();
-        ResetFrontendTracking();
-        _activeGameProfile = null;
-        _activeGameProfileName = null;
-        _activeGameKey = null;
+        _frontendWatchdog.Reset();
+        _gameProfiles.Reset();
 
-        if (string.IsNullOrWhiteSpace(_settings.ConsoleMode))
+        if (!await _transitions.EnterConsoleAsync(_settings, _launcher, cancellationToken).ConfigureAwait(false))
         {
-            if (!_consoleProfileMissingWarned)
-            {
-                _consoleProfileMissingWarned = true;
-                AppLogger.Warn("Console Mode is blocked: no console profile is assigned. Select one on the Profiles tab.");
-            }
-
             return false;
         }
-
-        _consoleProfileMissingWarned = false;
-
-        if (!_profiles.Exists(_settings.ConsoleMode))
-        {
-            AppLogger.Warn($"Console mode profile not found: {ProfileDisplayName(_settings.ConsoleMode)}. Create it on the Profiles tab.");
-            return false;
-        }
-
-        if (_launcher.RequiresFrontend(_settings) && !_launcher.IsRunning(_settings))
-        {
-            AppLogger.Warn($"{_launcher.DisplayName} is not running - Console Mode blocked (require {_launcher.DisplayName}).");
-            return false;
-        }
-
-        var desktopRefreshed = _profiles.RefreshDesktopProfile(_settings, out var desktopSnapshot);
-        if (desktopSnapshot is not null)
-        {
-            _desktopProfileSnapshot = desktopSnapshot;
-        }
-
-        if (!desktopRefreshed && !_profiles.Exists(ProfileStore.DesktopProfileId))
-        {
-            AppLogger.Warn("Console Mode is blocked: the current desktop layout could not be saved and no Desktop profile exists.");
-            return false;
-        }
-
-        AudioSwitchService.BeginSession();
-
-        if (_settings.TVControl)
-        {
-            var ha = new HomeAssistantClient(_settings);
-
-            if (await ha.TurnOnAsync(_settings.TVEntity).ConfigureAwait(false))
-            {
-                await DelayAsync(_settings.TVStartupSeconds * 1000, cancellationToken).ConfigureAwait(false);
-                AppLogger.Info("TV ready.");
-            }
-            else
-            {
-                AppLogger.Warn("Failed to turn on TV - continuing.");
-            }
-
-            if (!string.IsNullOrWhiteSpace(_settings.TVSource))
-            {
-                var switched = await ha.SelectSourceAsync(_settings.TVEntity, _settings.TVSource).ConfigureAwait(false);
-                if (!switched && !string.IsNullOrWhiteSpace(_settings.TVHdmiUri))
-                {
-                    AppLogger.Info("select_source failed, trying play_media...");
-                    switched = await ha.PlayMediaAsync(_settings.TVEntity, _settings.TVHdmiUri).ConfigureAwait(false);
-                }
-
-                if (!switched)
-                {
-                    AppLogger.Warn("HDMI switch failed - switch manually.");
-                }
-            }
-            else if (!string.IsNullOrWhiteSpace(_settings.TVHdmiUri))
-            {
-                var switched = await ha.PlayMediaAsync(_settings.TVEntity, _settings.TVHdmiUri).ConfigureAwait(false);
-                if (!switched)
-                {
-                    AppLogger.Warn("HDMI switch failed - switch manually.");
-                }
-            }
-
-            await DelayAsync(1000, cancellationToken).ConfigureAwait(false);
-        }
-
-        var consoleProfileName = ProfileDisplayName(_settings.ConsoleMode);
-        AppLogger.Info($"Applying profile: {consoleProfileName}");
-        if (!_profiles.TryApply(_settings.ConsoleMode, out var consoleProfileError))
-        {
-            AppLogger.Warn($"Failed to apply console profile '{consoleProfileName}': {consoleProfileError}");
-            return false;
-        }
-
-        await DelayAsync(1000, cancellationToken).ConfigureAwait(false);
-
-        AppLogger.Info($"Launching {_launcher.DisplayName}...");
-        _launcher.EnterConsoleMode(_settings);
 
         _mode = EngineMode.Console;
         PublishState();
@@ -661,85 +407,23 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
     private async Task EnterDesktopCoreAsync(string reason, CancellationToken cancellationToken)
     {
         AppLogger.Info($"Entering Desktop Mode ({reason}).");
-        _activeGameProfile = null;
-        _activeGameProfileName = null;
-        _activeGameKey = null;
-        ResetFrontendTracking();
+        _gameProfiles.Reset();
+        _frontendWatchdog.Reset();
 
-        _launcher.ExitConsoleMode(_settings);
-
-        if (_settings.TVControl)
-        {
-            var ha = new HomeAssistantClient(_settings);
-
-            if (_settings.TVAutoHome)
-            {
-                if (!await ha.SendRemoteHomeAsync(_settings.TVEntity).ConfigureAwait(false))
-                {
-                    AppLogger.Warn("send_command failed - skipping home screen.");
-                }
-            }
-
-            if (_settings.TVAutoOff)
-            {
-                await ha.TurnOffAsync(_settings.TVEntity).ConfigureAwait(false);
-            }
-        }
-
-        var desktopProfileName = ProfileDisplayName(_settings.DesktopMode);
-        AppLogger.Info($"Applying profile: {desktopProfileName}");
-        var desktopApplied = _profiles.TryApply(_settings.DesktopMode, out var desktopProfileError);
-
-        if (!desktopApplied && _desktopProfileSnapshot is not null)
-        {
-            AppLogger.Warn($"Desktop profile '{desktopProfileName}' is unavailable ({desktopProfileError}) - restoring from the last captured layout.");
-            if (_profiles.TryRestoreDesktopProfile(_desktopProfileSnapshot, out var restoreError))
-            {
-                desktopApplied = true;
-            }
-            else
-            {
-                desktopProfileError = restoreError;
-            }
-        }
-
-        if (!desktopApplied)
-        {
-            AppLogger.Warn($"Failed to apply desktop profile '{desktopProfileName}': {desktopProfileError}");
-        }
-
-        AudioSwitchService.EndSession();
-
-        await DelayAsync(1000, cancellationToken).ConfigureAwait(false);
+        await _transitions.EnterDesktopAsync(_settings, _launcher, cancellationToken).ConfigureAwait(false);
 
         _mode = EngineMode.Desktop;
         PublishState();
         AppLogger.Info("Desktop Mode enabled.");
     }
 
-    private void ResetFrontendTracking()
-    {
-        _frontendSeen = false;
-        _frontendMissingStart = null;
-        _frontendWaitLogged = false;
-    }
-
-    private static async Task DelayAsync(int milliseconds, CancellationToken cancellationToken)
-    {
-        if (milliseconds <= 0)
-        {
-            return;
-        }
-
-        await Task.Delay(milliseconds, cancellationToken).ConfigureAwait(false);
-    }
-
-    private string ProfileDisplayName(string reference) =>
-        _profiles.GetDisplayName(reference) ?? reference;
-
     private void PublishState()
     {
-        var state = new EngineState(_monitoringEnabled, _mode, _activeGameProfileName, _activeGameKey);
+        var state = new EngineState(
+            _monitoringEnabled,
+            _mode,
+            _gameProfiles.GameProfileName,
+            _gameProfiles.GameKey);
         if (state == _state)
         {
             return;

@@ -131,7 +131,10 @@ internal static class SetupService
 
     private static void WriteUninstallEntry(string installDir, string exePath)
     {
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0.0";
+        var assemblyVersion = Assembly.GetExecutingAssembly().GetName().Version;
+        var version = assemblyVersion is null
+            ? "2.1.0"
+            : $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{Math.Max(0, assemblyVersion.Build)}";
 
         using var key = Registry.CurrentUser.CreateSubKey(UninstallRegistryPath, writable: true)
             ?? throw new InvalidOperationException("Unable to create the uninstall registry key.");

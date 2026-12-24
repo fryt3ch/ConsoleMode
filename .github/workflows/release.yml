@@ -19,15 +19,15 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Publish
-        run: dotnet publish src/ConsoleModeSwitcher/ConsoleModeSwitcher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o publish
+        run: dotnet publish src/ConsoleMode/ConsoleMode.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o publish
 
       - name: Zip
-        run: Compress-Archive -Path publish\* -DestinationPath ConsoleModeSwitcher-win-x64.zip -Force
+        run: Compress-Archive -Path publish\* -DestinationPath ConsoleMode-win-x64.zip -Force
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: 2.0.0.${{ github.run_number }}
           name: 2.0.0.${{ github.run_number }}
-          files: ConsoleModeSwitcher-win-x64.zip
+          files: ConsoleMode-win-x64.zip
           generate_release_notes: true

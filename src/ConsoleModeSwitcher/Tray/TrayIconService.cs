@@ -29,19 +29,19 @@ public sealed class TrayIconService : IDisposable
     public void Initialize()
     {
         Localizer.Instance.LanguageChanged += OnLanguageChanged;
-        _icon.Show(BuildTooltip());
+        _icon.Show(BuildTooltip(), _lastState.MonitoringEnabled);
         AppLogger.Info("Tray icon created.");
     }
 
     public void UpdateState(EngineState state)
     {
         _lastState = state;
-        _icon.UpdateTooltip(BuildTooltip());
+        _icon.Update(BuildTooltip(), state.MonitoringEnabled);
     }
 
     public void RefreshLocalization()
     {
-        _icon.UpdateTooltip(BuildTooltip());
+        _icon.Update(BuildTooltip(), _lastState.MonitoringEnabled);
     }
 
     public void Dispose()

@@ -45,7 +45,10 @@ internal sealed class Win32TrayIcon : IDisposable
     private IntPtr _hWnd;
     private IntPtr _hInstance;
     private IntPtr _hIcon;
+    private IntPtr _baseIcon;
     private bool _ownsIcon;
+    private bool _ownsBaseIcon;
+    private bool _monitoringEnabled;
     private string _className = string.Empty;
     private string _tooltip = string.Empty;
     private uint _taskbarCreatedMessage;
@@ -63,29 +66,54 @@ internal sealed class Win32TrayIcon : IDisposable
 
     public Func<IReadOnlyList<Win32TrayMenuEntry>>? MenuFactory { get; set; }
 
-    public void Show(string tooltip)
+    public void Show(string tooltip, bool monitoringEnabled)
     {
         _tooltip = TruncateTooltip(tooltip);
+        _monitoringEnabled = monitoringEnabled;
 
         if (!EnsureWindow())
         {
             return;
         }
 
-        LoadIcon();
+        LoadBaseIcon();
+        RebuildIcon();
         AddOrUpdateIcon(add: true);
     }
 
-    public void UpdateTooltip(string tooltip)
+    public void Update(string tooltip, bool monitoringEnabled)
     {
-        _tooltip = TruncateTooltip(tooltip);
+        var newTooltip = TruncateTooltip(tooltip);
+        var tooltipChanged = !string.Equals(_tooltip, newTooltip, StringComparison.Ordinal);
+        var monitoringChanged = _monitoringEnabled != monitoringEnabled;
 
-        if (_hWnd == IntPtr.Zero || !_added)
+        _tooltip = newTooltip;
+        _monitoringEnabled = monitoringEnabled;
+
+        if (_hWnd == IntPtr.Zero || !_added || (!tooltipChanged && !monitoringChanged))
         {
             return;
         }
 
+        var previousIcon = _hIcon;
+        var previousIconOwned = _ownsIcon;
+
+        if (monitoringChanged)
+        {
+            if (_baseIcon == IntPtr.Zero)
+            {
+                LoadBaseIcon();
+            }
+
+            RebuildIcon();
+        }
+
         UpdateIcon(add: false);
+
+        if (previousIcon != _hIcon)
+        {
+            DestroyIconIfOwned(previousIcon, previousIconOwned);
+        }
     }
 
     public void Dispose()
@@ -115,13 +143,13 @@ internal sealed class Win32TrayIcon : IDisposable
             _ = UnregisterClassW(_className, _hInstance);
         }
 
-        if (_ownsIcon && _hIcon != IntPtr.Zero)
-        {
-            _ = DestroyIcon(_hIcon);
-        }
+        DestroyIconIfOwned(_hIcon, _ownsIcon && _hIcon != _baseIcon);
+        DestroyIconIfOwned(_baseIcon, _ownsBaseIcon);
 
         _hIcon = IntPtr.Zero;
+        _baseIcon = IntPtr.Zero;
         _ownsIcon = false;
+        _ownsBaseIcon = false;
     }
 
     private bool EnsureWindow()
@@ -173,9 +201,9 @@ internal sealed class Win32TrayIcon : IDisposable
         return true;
     }
 
-    private void LoadIcon()
+    private void LoadBaseIcon()
     {
-        if (_hIcon != IntPtr.Zero)
+        if (_baseIcon != IntPtr.Zero)
         {
             return;
         }
@@ -189,14 +217,37 @@ internal sealed class Win32TrayIcon : IDisposable
 
             if (extracted > 0 && smallIcons[0] != IntPtr.Zero)
             {
-                _hIcon = smallIcons[0];
-                _ownsIcon = true;
+                _baseIcon = smallIcons[0];
+                _ownsBaseIcon = true;
                 return;
             }
         }
 
-        _hIcon = LoadIconW(IntPtr.Zero, (IntPtr)IDI_APPLICATION);
+        _baseIcon = LoadIconW(IntPtr.Zero, (IntPtr)IDI_APPLICATION);
+        _ownsBaseIcon = false;
+    }
+
+    private void RebuildIcon()
+    {
+        var composite = TrayIconRenderer.CreateCompositeIcon(_baseIcon, _monitoringEnabled);
+
+        if (composite != IntPtr.Zero)
+        {
+            _hIcon = composite;
+            _ownsIcon = true;
+            return;
+        }
+
+        _hIcon = _baseIcon;
         _ownsIcon = false;
+    }
+
+    private static void DestroyIconIfOwned(IntPtr icon, bool owned)
+    {
+        if (owned && icon != IntPtr.Zero)
+        {
+            _ = DestroyIcon(icon);
+        }
     }
 
     private void AddOrUpdateIcon(bool add)

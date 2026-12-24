@@ -8,5 +8,11 @@ global using System.Threading.Tasks;
 global using Avalonia;
 global using Avalonia.Controls;
 
-global using ConsoleMode.Models;
-global using ConsoleMode.Services;
+global using ConsoleMode.Core;
+global using ConsoleMode.Features.Audio;
+global using ConsoleMode.Features.Display.Models;
+global using ConsoleMode.Features.Launchers;
+global using ConsoleMode.Features.Launchers.Playnite;
+global using ConsoleMode.Features.Launchers.Steam;
+global using ConsoleMode.Infrastructure;
+global using ConsoleMode.UI.Models;

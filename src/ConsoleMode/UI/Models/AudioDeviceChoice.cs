@@ -1,0 +1,30 @@
+using System.ComponentModel;
+
+namespace ConsoleMode.UI.Models;
+
+public sealed class AudioDeviceChoice : INotifyPropertyChanged
+{
+    private bool _isBlacklisted;
+
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public required string DisplayName { get; init; }
+    public bool IsAvailable { get; init; } = true;
+
+    public bool IsBlacklisted
+    {
+        get => _isBlacklisted;
+        set
+        {
+            if (_isBlacklisted == value)
+            {
+                return;
+            }
+
+            _isBlacklisted = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsBlacklisted)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}

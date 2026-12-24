@@ -1,9 +1,6 @@
-using System;
-using System.Linq;
-using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using ConsoleMode.Hosting;
 
 namespace ConsoleMode;
 
@@ -33,6 +30,10 @@ public sealed partial class App : Application
                 if (!hidden)
                 {
                     _host.OpenSettings();
+                }
+                else
+                {
+                    _host.PrewarmSettingsWindow();
                 }
             }
             catch (Exception ex)

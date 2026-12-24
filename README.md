@@ -77,7 +77,7 @@ The tray icon shows the monitoring state with a badge: green — monitoring is o
 red — monitoring is off.
 
 - **Left click** — show or hide the Settings window.
-- **Double click** — enable or disable monitoring.
+- **Middle click** — enable or disable monitoring.
 - **Right click** — open the menu:
   1. **Status: On / Off** — enables or disables the automatic switching logic.
      Turning it off while in Console Mode restores the desktop profile first.
@@ -338,6 +338,24 @@ Requires the .NET 10 SDK (Windows).
 ```powershell
 dotnet build src/ConsoleMode/ConsoleMode.csproj -c Release
 ```
+
+Run the test suite:
+
+```powershell
+dotnet test tests/ConsoleMode.Tests/ConsoleMode.Tests.csproj
+```
+
+### Project structure
+
+| Path | Purpose |
+|------|---------|
+| `src/ConsoleMode/App/` | Application host, startup, window manager and single-instance activation |
+| `src/ConsoleMode/Core/` | Shared settings and engine state models |
+| `src/ConsoleMode/Engine/` | Mode state machine, transitions, game profiles, watchdog and win-key override |
+| `src/ConsoleMode/Features/` | Display, audio, Steam/Playnite launcher and TV integrations |
+| `src/ConsoleMode/Infrastructure/` | Paths, logging, settings persistence, JSON context and input/process helpers |
+| `src/ConsoleMode/UI/` | Settings views, layout controls, dialogs, tray UI and view models |
+| `tests/ConsoleMode.Tests/` | xUnit tests for extracted display, audio, rules, settings and UI helper logic |
 
 Self-contained, trimmed distribution (users install nothing):
 

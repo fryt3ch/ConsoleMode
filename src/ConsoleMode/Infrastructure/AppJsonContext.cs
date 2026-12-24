@@ -1,0 +1,22 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace ConsoleMode.Infrastructure;
+
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    PropertyNameCaseInsensitive = true,
+    WriteIndented = true,
+    ReadCommentHandling = JsonCommentHandling.Skip,
+    AllowTrailingCommas = true)]
+[JsonSerializable(typeof(AppSettings))]
+[JsonSerializable(typeof(DisplayProfileFile))]
+[JsonSerializable(typeof(MonitorProfileFile))]
+[JsonSerializable(typeof(MonitorConfigFile))]
+[JsonSerializable(typeof(LegacyMonitorProfileFile))]
+[JsonSerializable(typeof(AudioEndpointRef))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+[JsonSerializable(typeof(PlayniteGameCacheFile))]
+internal partial class AppJsonContext : JsonSerializerContext
+{
+}

@@ -76,8 +76,7 @@ public sealed class SteamLauncherProvider : ILauncherProvider
             return false;
         }
 
-        var game = SteamGameScanner.ScanCached().FirstOrDefault(candidate => candidate.AppId == appId);
-        if (game is null)
+        if (!SteamGameScanner.TryGetCachedGame(appId, out var game))
         {
             return false;
         }

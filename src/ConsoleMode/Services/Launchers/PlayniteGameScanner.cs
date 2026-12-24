@@ -30,6 +30,7 @@ public static class PlayniteGameScanner
     private static DateTime _lastCheckUtc = DateTime.MinValue;
     private static PlayniteGamesResult _lastResult = new(Array.Empty<PlayniteGame>(), LauncherScanStatus.Unavailable);
     private static bool _lockLogged;
+    private static IReadOnlyDictionary<Guid, PlayniteGame>? _cachedLookup;
 
     public static IReadOnlyList<PlayniteGame> ScanCached(AppSettings settings)
     {
@@ -41,6 +42,18 @@ public static class PlayniteGameScanner
         return ScanCached(new AppSettings());
     }
 
+    public static bool TryGetCachedGame(Guid id, out PlayniteGame game)
+    {
+        var lookup = Volatile.Read(ref _cachedLookup);
+        if (lookup is not null && lookup.TryGetValue(id, out game!))
+        {
+            return true;
+        }
+
+        game = null!;
+        return false;
+    }
+
     public static PlayniteGamesResult ScanLibrary(AppSettings settings)
     {
         var path = PlayniteLocator.GetLibraryDatabasePath(settings);
@@ -50,6 +63,7 @@ public static class PlayniteGameScanner
             {
                 _lastResultPath = null;
                 _lastResult = new PlayniteGamesResult(Array.Empty<PlayniteGame>(), LauncherScanStatus.Unavailable);
+                ClearLookup();
                 return _lastResult;
             }
         }
@@ -72,6 +86,7 @@ public static class PlayniteGameScanner
                 if (!info.Exists)
                 {
                     _lastResult = new PlayniteGamesResult(Array.Empty<PlayniteGame>(), LauncherScanStatus.Unavailable);
+                    ClearLookup();
                     return _lastResult;
                 }
 
@@ -79,6 +94,11 @@ public static class PlayniteGameScanner
                     _cachedMtimeUtc == info.LastWriteTimeUtc &&
                     _cachedLength == info.Length)
                 {
+                    if (Volatile.Read(ref _cachedLookup) is null)
+                    {
+                        PublishLookup(_cachedGames);
+                    }
+
                     _lastResult = new PlayniteGamesResult(_cachedGames, LauncherScanStatus.Live, _cachedUpdatedUtc);
                     return _lastResult;
                 }
@@ -91,6 +111,7 @@ public static class PlayniteGameScanner
                 _cachedGames = games;
                 _cachedUpdatedUtc = updated;
                 _lockLogged = false;
+                PublishLookup(games);
                 PlayniteGameCacheStore.Save(path, games, updated);
                 AppLogger.Info($"Loaded {games.Count} installed Playnite game(s) from '{path}'.");
                 _lastResult = new PlayniteGamesResult(games, LauncherScanStatus.Live, updated);
@@ -120,11 +141,29 @@ public static class PlayniteGameScanner
         if (cached is not null)
         {
             _lastResult = new PlayniteGamesResult(cached.Games, LauncherScanStatus.Cached, cached.UpdatedUtc);
+            PublishLookup(cached.Games);
             return _lastResult;
         }
 
         _lastResult = new PlayniteGamesResult(Array.Empty<PlayniteGame>(), fallbackStatus);
+        ClearLookup();
         return _lastResult;
+    }
+
+    private static void ClearLookup()
+    {
+        Volatile.Write(ref _cachedLookup, null);
+    }
+
+    private static void PublishLookup(IReadOnlyList<PlayniteGame> games)
+    {
+        var lookup = new Dictionary<Guid, PlayniteGame>(games.Count);
+        foreach (var game in games)
+        {
+            lookup[game.Id] = game;
+        }
+
+        Volatile.Write(ref _cachedLookup, lookup);
     }
 
     private static List<PlayniteGame> ReadGames(string dbPath)

@@ -20,6 +20,7 @@ public static class SteamGameScanner
     private static string? _librariesRoot;
     private static DateTime _librariesFileMtime;
     private static List<string>? _librariesCache;
+    private static IReadOnlyDictionary<ulong, SteamGame>? _cachedLookup;
 
     public static string? GetSteamPath()
     {
@@ -55,6 +56,8 @@ public static class SteamGameScanner
             map.TryAdd(game.AppId, game);
         }
 
+        PublishLookup(map);
+
         return map.Values
             .OrderBy(game => game.Source, StringComparer.Ordinal)
             .ThenBy(game => game.Name, StringComparer.OrdinalIgnoreCase)
@@ -84,10 +87,35 @@ public static class SteamGameScanner
             map.TryAdd(game.AppId, game);
         }
 
+        PublishLookup(map);
+
         return map.Values
             .OrderBy(game => game.Source, StringComparer.Ordinal)
             .ThenBy(game => game.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
+
+    public static bool TryGetCachedGame(ulong appId, out SteamGame game)
+    {
+        var lookup = Volatile.Read(ref _cachedLookup);
+        if (lookup is not null && lookup.TryGetValue(appId, out game!))
+        {
+            return true;
+        }
+
+        game = null!;
+        return false;
+    }
+
+    private static void PublishLookup(Dictionary<ulong, SteamGame> map)
+    {
+        var lookup = new Dictionary<ulong, SteamGame>(map.Count);
+        foreach (var pair in map)
+        {
+            lookup[pair.Key] = pair.Value;
+        }
+
+        Volatile.Write(ref _cachedLookup, lookup);
     }
 
     public static ulong GetRunningAppId()

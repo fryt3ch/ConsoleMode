@@ -148,8 +148,7 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
             return false;
         }
 
-        var game = PlayniteGameScanner.ScanCached(settings).FirstOrDefault(candidate => candidate.Id == id);
-        if (game is null)
+        if (!PlayniteGameScanner.TryGetCachedGame(id, out var game))
         {
             return false;
         }

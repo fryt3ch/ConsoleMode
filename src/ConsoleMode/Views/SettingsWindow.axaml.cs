@@ -43,9 +43,15 @@ public sealed partial class SettingsWindow : Window
     private bool _suppressAutoSave;
     private bool _refreshingGames;
     private bool _refreshingProfiles;
+    private bool _refreshingRules;
+    private bool _rulesRefreshPending;
+    private int _rulesRebuildVersion;
+    private CancellationTokenSource? _playniteDetectionCts;
     private bool _gamesLoaded;
     private bool _logSubscribed;
     private bool _refreshingProfileList;
+    private bool _profileListRefreshPending;
+    private string? _pendingProfileSelectionId;
     private bool _suppressProfileSelection;
     private bool _togglingMonitoring;
     private bool _togglingSteamIntro;
@@ -83,7 +89,7 @@ public sealed partial class SettingsWindow : Window
         {
             foreach (var pair in settings.GameProfiles)
             {
-                _allRules[pair.Key] = DisplayProfileStore.ResolveId(pair.Value) ?? pair.Value;
+                _allRules[pair.Key] = pair.Value;
             }
         }
         _onSave = onSave;
@@ -122,7 +128,7 @@ public sealed partial class SettingsWindow : Window
         RequirePlayniteCheck.Click += (_, _) => QueueAutoSave();
         PlayniteExitCombo.SelectionChanged += (_, _) => QueueAutoSave();
         PlaynitePathBox.LostFocus += (_, _) => QueueAutoSave();
-        PlaynitePathBox.TextChanged += (_, _) => UpdatePlayniteDetection();
+        PlaynitePathBox.TextChanged += (_, _) => SchedulePlayniteDetection();
         BrowsePlayniteButton.Click += BrowsePlayniteButton_Click;
         TVAutoHomeCheck.Click += (_, _) => QueueAutoSave();
         TVAutoOffCheck.Click += (_, _) => QueueAutoSave();
@@ -162,11 +168,6 @@ public sealed partial class SettingsWindow : Window
         _refreshTimer.Tick += (_, _) => RefreshTimer_Tick();
         _refreshTimer.Start();
 
-        SubscribeLog();
-        _logFlushTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-        _logFlushTimer.Tick += (_, _) => FlushLogBuffer();
-        _logFlushTimer.Start();
-
         if (Application.Current is not null)
         {
             Application.Current.ActualThemeVariantChanged += OnActualThemeVariantChanged;
@@ -176,16 +177,63 @@ public sealed partial class SettingsWindow : Window
         ApplyWindowChrome();
         UpdateNavSelection();
         UpdateHeaderSubtitle();
-        RefreshProfiles();
-        RefreshProfileList();
-        _ = RefreshGamesAsync();
-        _ = RefreshMonitorsAsync();
-        _ = RefreshAudioDevicesAsync();
+
+        Dispatcher.UIThread.Post(
+            () => _ = InitializeDeferredAsync(),
+            DispatcherPriority.Background);
+    }
+
+    private async Task InitializeDeferredAsync()
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        try
+        {
+            SubscribeLog();
+            _logFlushTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            _logFlushTimer.Tick += (_, _) => FlushLogBuffer();
+            _logFlushTimer.Start();
+
+            var previousSuppressAutoSave = _suppressAutoSave;
+            _suppressAutoSave = true;
+            try
+            {
+                var autostart = await Task.Run(AutostartService.IsEnabled).ConfigureAwait(true);
+                if (_isClosed)
+                {
+                    return;
+                }
+
+                AutostartCheck.IsChecked = autostart;
+            }
+            finally
+            {
+                _suppressAutoSave = previousSuppressAutoSave;
+            }
+
+            _ = RefreshProfilesAsync();
+            _ = RefreshProfileListAsync();
+            _ = RebuildRulesListAsync();
+            _ = RefreshGamesAsync();
+            _ = RefreshMonitorsAsync();
+            _ = RefreshAudioDevicesAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Failed to initialize settings window", ex);
+        }
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
         _isClosed = true;
+
+        _playniteDetectionCts?.Cancel();
+        _playniteDetectionCts?.Dispose();
+        _playniteDetectionCts = null;
 
         _refreshTimer?.Stop();
         _refreshTimer = null;
@@ -285,17 +333,12 @@ public sealed partial class SettingsWindow : Window
 
     private void LoadSettings()
     {
-        var profiles = DisplayProfileStore.ListProfileNames();
-
-        RuleProfileCombo.ItemsSource = new List<string>(profiles);
-
         GracePeriodBox.Value = _working.GracePeriodSeconds;
         WinHoldBox.Value = _working.WinHoldSeconds;
 
         AutoSwitchCheck.IsChecked = _working.AutoSwitch;
         RequireSteamCheck.IsChecked = _working.RequireSteam;
         ApplyDesktopOnStartCheck.IsChecked = _working.ApplyDesktopOnStart;
-        AutostartCheck.IsChecked = AutostartService.IsEnabled();
         DisableBigPictureIntroCheck.IsChecked = _working.DisableBigPictureIntro;
         HideSteamOnDesktopExitCheck.IsChecked = _working.HideSteamOnDesktopExit;
 
@@ -338,14 +381,15 @@ public sealed partial class SettingsWindow : Window
 
         UpdateTvEnabled();
         UpdateLauncherUi();
-        RebuildRulesList();
     }
 
     private static void UpdateProfileCombo(
         ComboBox combo,
-        IReadOnlyList<string> profiles,
+        DisplayProfileStore.ProfileSnapshot snapshot,
         string? fallbackReference = null)
     {
+        var profiles = snapshot.Names;
+
         if (combo.IsDropDownOpen)
         {
             return;
@@ -365,7 +409,7 @@ public sealed partial class SettingsWindow : Window
 
         var currentId = string.IsNullOrWhiteSpace(currentText)
             ? null
-            : DisplayProfileStore.ResolveId(currentText);
+            : snapshot.ResolveId(currentText);
         var reference = fallbackReference ?? currentId;
 
         combo.ItemsSource = new List<string>(profiles);
@@ -380,7 +424,7 @@ public sealed partial class SettingsWindow : Window
 
         if (!string.IsNullOrWhiteSpace(reference))
         {
-            var fallbackName = DisplayProfileStore.GetDisplayName(reference);
+            var fallbackName = snapshot.GetDisplayName(reference);
             if (!string.IsNullOrWhiteSpace(fallbackName) &&
                 profiles.Contains(fallbackName, StringComparer.OrdinalIgnoreCase))
             {
@@ -425,72 +469,112 @@ public sealed partial class SettingsWindow : Window
         ToolTip.SetTip(LauncherGameCombo, Localizer.Get("GamePickerTooltip"));
         LauncherGameCombo.PlaceholderText = Localizer.Get(isPlaynite ? "PlayniteGamePlaceholder" : "SteamGamePlaceholder");
 
-        UpdatePlayniteDetection();
+        SchedulePlayniteDetection();
     }
 
-    private void UpdatePlayniteDetection()
+    private void SchedulePlayniteDetection(bool debounce = true)
     {
         if (_isClosed)
         {
             return;
         }
 
-        try
+        _playniteDetectionCts?.Cancel();
+        _playniteDetectionCts?.Dispose();
+
+        var cts = new CancellationTokenSource();
+        _playniteDetectionCts = cts;
+        var token = cts.Token;
+        var manual = PlaynitePathBox.Text?.Trim() ?? string.Empty;
+
+        _ = Task.Run(async () =>
         {
-            var manual = PlaynitePathBox.Text?.Trim() ?? string.Empty;
-            var manualExe = string.IsNullOrWhiteSpace(manual)
-                ? null
-                : PlayniteLocator.GetConfiguredFullscreenExe(manual);
-            var autoExe = PlayniteLocator.GetAutoDetectedFullscreenExe();
-
-            bool found;
-            string text;
-            string tooltip;
-
-            if (!string.IsNullOrWhiteSpace(manual))
+            if (debounce)
             {
-                if (manualExe is not null)
+                try
                 {
-                    found = true;
-                    text = Localizer.Format("PlayniteManualFound", manualExe);
-                    tooltip = Localizer.Format("PlayniteManualFoundTooltip", manualExe);
+                    await Task.Delay(250, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            try
+            {
+                var manualExe = string.IsNullOrWhiteSpace(manual)
+                    ? null
+                    : PlayniteLocator.GetConfiguredFullscreenExe(manual);
+                var autoExe = PlayniteLocator.GetAutoDetectedFullscreenExe();
+
+                bool found;
+                string text;
+                string tooltip;
+
+                if (!string.IsNullOrWhiteSpace(manual))
+                {
+                    if (manualExe is not null)
+                    {
+                        found = true;
+                        text = Localizer.Format("PlayniteManualFound", manualExe);
+                        tooltip = Localizer.Format("PlayniteManualFoundTooltip", manualExe);
+                    }
+                    else if (autoExe is not null)
+                    {
+                        found = false;
+                        text = Localizer.Format("PlayniteManualFallback", autoExe);
+                        tooltip = Localizer.Format("PlayniteManualFallbackTooltip", autoExe);
+                    }
+                    else
+                    {
+                        found = false;
+                        text = Localizer.Get("PlayniteManualNotFound");
+                        tooltip = Localizer.Get("PlayniteManualNotFoundTooltip");
+                    }
                 }
                 else if (autoExe is not null)
                 {
-                    found = false;
-                    text = Localizer.Format("PlayniteManualFallback", autoExe);
-                    tooltip = Localizer.Format("PlayniteManualFallbackTooltip", autoExe);
+                    found = true;
+                    text = Localizer.Format("PlayniteAutoDetected", autoExe);
+                    tooltip = Localizer.Format("PlayniteAutoDetectedTooltip", autoExe);
                 }
                 else
                 {
                     found = false;
-                    text = Localizer.Get("PlayniteManualNotFound");
-                    tooltip = Localizer.Get("PlayniteManualNotFoundTooltip");
+                    text = Localizer.Get("PlayniteAutoNotFound");
+                    tooltip = Localizer.Get("PlayniteAutoNotFoundTooltip");
                 }
-            }
-            else if (autoExe is not null)
-            {
-                found = true;
-                text = Localizer.Format("PlayniteAutoDetected", autoExe);
-                tooltip = Localizer.Format("PlayniteAutoDetectedTooltip", autoExe);
-            }
-            else
-            {
-                found = false;
-                text = Localizer.Get("PlayniteAutoNotFound");
-                tooltip = Localizer.Get("PlayniteAutoNotFoundTooltip");
-            }
 
-            PlayniteDetectionBadge.Classes.Set("active", found);
-            PlayniteDetectionBadge.Classes.Set("inactive", !found);
-            PlayniteDetectionText.Text = text;
-            ToolTip.SetTip(PlayniteDetectionBadge, tooltip);
-            ToolTip.SetTip(PlayniteDetectionText, tooltip);
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error("Failed to update the Playnite detection indicator", ex);
-        }
+                if (token.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_isClosed || token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    PlayniteDetectionBadge.Classes.Set("active", found);
+                    PlayniteDetectionBadge.Classes.Set("inactive", !found);
+                    PlayniteDetectionText.Text = text;
+                    ToolTip.SetTip(PlayniteDetectionBadge, tooltip);
+                    ToolTip.SetTip(PlayniteDetectionText, tooltip);
+                });
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Failed to update the Playnite detection indicator", ex);
+            }
+        });
     }
 
     private void UpdateGamesStatus()
@@ -640,7 +724,7 @@ public sealed partial class SettingsWindow : Window
 
             if (string.Equals(LauncherRegistry.Normalize(_working.Launcher), LauncherIds.Playnite, StringComparison.Ordinal))
             {
-                UpdatePlayniteDetection();
+                SchedulePlayniteDetection(debounce: false);
             }
         }
         else if (Tabs.SelectedItem == GamesTab)
@@ -656,6 +740,11 @@ public sealed partial class SettingsWindow : Window
 
     private void RefreshProfiles()
     {
+        _ = RefreshProfilesAsync();
+    }
+
+    private async Task RefreshProfilesAsync()
+    {
         if (_refreshingProfiles || _isClosed)
         {
             return;
@@ -667,10 +756,14 @@ public sealed partial class SettingsWindow : Window
 
         try
         {
-            var profiles = DisplayProfileStore.ListProfileNames();
+            var snapshot = await Task.Run(DisplayProfileStore.CaptureSnapshot).ConfigureAwait(true);
+            if (_isClosed)
+            {
+                return;
+            }
 
-            UpdateProfileCombo(RuleProfileCombo, profiles);
-            UpdateComboProfileTooltip(RuleProfileCombo, string.Empty);
+            UpdateProfileCombo(RuleProfileCombo, snapshot);
+            UpdateComboProfileTooltip(RuleProfileCombo, string.Empty, snapshot);
         }
         catch (Exception ex)
         {
@@ -683,10 +776,26 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
-    private void RefreshProfileList()
+    private void RefreshProfileList(string? selectAfterId = null)
     {
-        if (_refreshingProfileList || _isClosed)
+        _ = RefreshProfileListAsync(selectAfterId);
+    }
+
+    private async Task RefreshProfileListAsync(string? selectAfterId = null)
+    {
+        if (_isClosed)
         {
+            return;
+        }
+
+        if (selectAfterId is not null)
+        {
+            _pendingProfileSelectionId = selectAfterId;
+        }
+
+        if (_refreshingProfileList)
+        {
+            _profileListRefreshPending = true;
             return;
         }
 
@@ -694,39 +803,67 @@ public sealed partial class SettingsWindow : Window
 
         try
         {
-            var items = DisplayProfileStore.GetProfileItems();
-            ProfilesEmptyText.IsVisible = items.Count == 0;
-
-            var consoleId = DisplayProfileStore.ResolveId(_working.ConsoleMode) ??
-                            (string.IsNullOrWhiteSpace(_working.ConsoleMode) ? null : _working.ConsoleMode.Trim());
-            var usedByGames = GetGameUsedProfiles();
-
-            foreach (var item in items)
+            do
             {
-                item.IsConsole = string.Equals(item.Id, consoleId, StringComparison.OrdinalIgnoreCase);
-                item.IsUsed = usedByGames.Contains(item.Id);
-            }
+                _profileListRefreshPending = false;
+                var pendingSelectionId = _pendingProfileSelectionId;
+                _pendingProfileSelectionId = null;
+                var rulesSnapshot = new Dictionary<string, string>(_allRules, StringComparer.OrdinalIgnoreCase);
 
-            if (SameProfileItems(_profileItems, items))
-            {
-                return;
-            }
+                var (snapshot, items, usedByGames) = await Task.Run(() =>
+                {
+                    var profileSnapshot = DisplayProfileStore.CaptureSnapshot();
+                    var profileItems = profileSnapshot.GetItems().ToList();
+                    var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            var selectedId = (ProfilesList.SelectedItem as ProfileListItem)?.Id;
+                    foreach (var profile in rulesSnapshot.Values)
+                    {
+                        if (string.IsNullOrWhiteSpace(profile))
+                        {
+                            continue;
+                        }
 
-            _suppressProfileSelection = true;
-            ProfilesList.ItemsSource = items;
-            _profileItems = items.ToList();
-            ProfilesEmptyText.IsVisible = _profileItems.Count == 0;
+                        used.Add(profileSnapshot.ResolveId(profile) ?? profile.Trim());
+                    }
 
-            if (!string.IsNullOrWhiteSpace(selectedId))
-            {
-                ProfilesList.SelectedItem = items.FirstOrDefault(item =>
-                    string.Equals(item.Id, selectedId, StringComparison.OrdinalIgnoreCase));
-            }
+                    return (profileSnapshot, profileItems, used);
+                }).ConfigureAwait(true);
 
-            _suppressProfileSelection = false;
-            UpdateProfileActions();
+                if (_isClosed)
+                {
+                    return;
+                }
+
+                var consoleId = snapshot.ResolveId(_working.ConsoleMode) ??
+                                (string.IsNullOrWhiteSpace(_working.ConsoleMode) ? null : _working.ConsoleMode.Trim());
+
+                foreach (var item in items)
+                {
+                    item.IsConsole = string.Equals(item.Id, consoleId, StringComparison.OrdinalIgnoreCase);
+                    item.IsUsed = usedByGames.Contains(item.Id);
+                }
+
+                if (SameProfileItems(_profileItems, items) && pendingSelectionId is null)
+                {
+                    continue;
+                }
+
+                var selectedId = pendingSelectionId ?? (ProfilesList.SelectedItem as ProfileListItem)?.Id;
+
+                _suppressProfileSelection = true;
+                ProfilesList.ItemsSource = items;
+                _profileItems = items.ToList();
+                ProfilesEmptyText.IsVisible = _profileItems.Count == 0;
+
+                if (!string.IsNullOrWhiteSpace(selectedId))
+                {
+                    ProfilesList.SelectedItem = items.FirstOrDefault(item =>
+                        string.Equals(item.Id, selectedId, StringComparison.OrdinalIgnoreCase));
+                }
+
+                _suppressProfileSelection = false;
+                UpdateProfileActions();
+            } while (_profileListRefreshPending && !_isClosed);
         }
         catch (Exception ex)
         {
@@ -762,12 +899,15 @@ public sealed partial class SettingsWindow : Window
         return true;
     }
 
-    private void UpdateComboProfileTooltip(ComboBox combo, string fallback)
+    private void UpdateComboProfileTooltip(
+        ComboBox combo,
+        string fallback,
+        DisplayProfileStore.ProfileSnapshot snapshot)
     {
         var profile = GetComboText(combo, fallback);
         var summary = string.IsNullOrWhiteSpace(profile)
             ? string.Empty
-            : DisplayProfileStore.GetProfileSummary(profile);
+            : snapshot.GetSummary(profile);
 
         ToolTip.SetTip(combo, string.IsNullOrWhiteSpace(summary) ? null : summary);
     }
@@ -841,7 +981,21 @@ public sealed partial class SettingsWindow : Window
             if (!_layoutInitialized && _monitors.Count > 0)
             {
                 _layoutInitialized = true;
-                LayoutEditor.LoadCurrent();
+                var draft = await Task.Run(() =>
+                    MonitorDisplayService.TryCaptureCurrent(out var current) ? current : null).ConfigureAwait(true);
+                if (_isClosed)
+                {
+                    return;
+                }
+
+                if (draft is not null)
+                {
+                    LayoutEditor.LoadProfile(draft);
+                }
+                else
+                {
+                    LayoutEditor.Clear();
+                }
             }
         }
         catch (Exception ex)
@@ -1298,14 +1452,9 @@ public sealed partial class SettingsWindow : Window
         _editingId = savedId;
         _editorDirty = false;
 
-        RefreshProfileList();
+        RefreshProfileList(savedId);
         RefreshProfiles();
         RebuildRulesList();
-
-        if (!string.IsNullOrWhiteSpace(savedId))
-        {
-            SelectProfileById(savedId);
-        }
 
         return true;
     }
@@ -1545,8 +1694,7 @@ public sealed partial class SettingsWindow : Window
 
             if (await PersistAsync())
             {
-                RefreshProfileList();
-                SelectProfileById(savedId);
+                RefreshProfileList(savedId);
 
                 if (!_isClosed)
                 {
@@ -1736,27 +1884,167 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
+    private sealed record RuleBuildResult(
+        IReadOnlyList<GameRuleItem> Items,
+        IReadOnlyDictionary<string, string> NormalizedRules);
+
     private void RebuildRulesList()
     {
-        var items = _allRules
-            .Select(pair => new GameRuleItem(
-                pair.Key,
-                ResolveGameDisplay(pair.Key),
-                DisplayProfileStore.GetDisplayName(pair.Value) ?? pair.Value,
-                DisplayProfileStore.GetProfileSummary(pair.Value)))
-            .ToList();
-
-        RulesList.ItemsSource = items;
-        RuleCountText.Text = items.Count == 0
-            ? Localizer.Get("NoRules")
-            : Localizer.Format("RulesCount", items.Count);
+        _ = RebuildRulesListAsync();
     }
 
-    private string ResolveGameDisplay(string key)
+    private async Task RebuildRulesListAsync()
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        var version = ++_rulesRebuildVersion;
+
+        if (_refreshingRules)
+        {
+            _rulesRefreshPending = true;
+            return;
+        }
+
+        _refreshingRules = true;
+
+        try
+        {
+            while (!_isClosed && version == _rulesRebuildVersion)
+            {
+                _rulesRefreshPending = false;
+                var rulesSnapshot = new Dictionary<string, string>(_allRules, StringComparer.OrdinalIgnoreCase);
+                var settingsSnapshot = _working.Clone();
+
+                RuleBuildResult result;
+                try
+                {
+                    result = await Task.Run(() => BuildRuleItems(rulesSnapshot, settingsSnapshot)).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Error("Failed to build game rules list", ex);
+                    return;
+                }
+
+                if (_isClosed)
+                {
+                    return;
+                }
+
+                if (version != _rulesRebuildVersion)
+                {
+                    version = _rulesRebuildVersion;
+                    continue;
+                }
+
+                if (_rulesRefreshPending)
+                {
+                    continue;
+                }
+
+                var rulesUnchanged =
+                    _allRules.Count == rulesSnapshot.Count &&
+                    rulesSnapshot.All(pair =>
+                        _allRules.TryGetValue(pair.Key, out var current) &&
+                        string.Equals(current, pair.Value, StringComparison.Ordinal));
+
+                if (rulesUnchanged)
+                {
+                    foreach (var pair in result.NormalizedRules)
+                    {
+                        if (_allRules.ContainsKey(pair.Key))
+                        {
+                            _allRules[pair.Key] = pair.Value;
+                        }
+                    }
+                }
+
+                RulesList.ItemsSource = result.Items;
+                RuleCountText.Text = result.Items.Count == 0
+                    ? Localizer.Get("NoRules")
+                    : Localizer.Format("RulesCount", result.Items.Count);
+                break;
+            }
+        }
+        finally
+        {
+            _refreshingRules = false;
+        }
+    }
+
+    private static RuleBuildResult BuildRuleItems(
+        Dictionary<string, string> rules,
+        AppSettings settings)
+    {
+        var needsSteamScan = false;
+        var needsPlayniteScan = false;
+
+        foreach (var key in rules.Keys)
+        {
+            if (key.StartsWith("appid:", StringComparison.OrdinalIgnoreCase) &&
+                ulong.TryParse(key["appid:".Length..], out var appId) &&
+                !SteamGameScanner.TryGetCachedGame(appId, out _))
+            {
+                needsSteamScan = true;
+            }
+            else if (key.StartsWith("playnite:", StringComparison.OrdinalIgnoreCase) &&
+                     Guid.TryParse(key["playnite:".Length..], out var gameId) &&
+                     !PlayniteGameScanner.TryGetCachedGame(gameId, out _))
+            {
+                needsPlayniteScan = true;
+            }
+        }
+
+        if (needsSteamScan)
+        {
+            try
+            {
+                SteamGameScanner.ScanCached();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Failed to scan Steam games", ex);
+            }
+        }
+
+        if (needsPlayniteScan)
+        {
+            try
+            {
+                PlayniteGameScanner.ScanCached(settings);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Failed to scan Playnite games", ex);
+            }
+        }
+
+        var snapshot = DisplayProfileStore.CaptureSnapshot();
+        var normalized = new Dictionary<string, string>(rules.Count, StringComparer.OrdinalIgnoreCase);
+        var items = new List<GameRuleItem>(rules.Count);
+
+        foreach (var pair in rules)
+        {
+            var profileId = snapshot.ResolveId(pair.Value) ?? pair.Value;
+            normalized[pair.Key] = profileId;
+            items.Add(new GameRuleItem(
+                pair.Key,
+                ResolveGameDisplay(pair.Key, settings),
+                snapshot.GetDisplayName(profileId) ?? profileId,
+                snapshot.GetSummary(profileId)));
+        }
+
+        return new RuleBuildResult(items, normalized);
+    }
+
+    private static string ResolveGameDisplay(string key, AppSettings settings)
     {
         foreach (var provider in LauncherRegistry.All)
         {
-            if (provider.TryGetGameName(key, _working, out var name) && !string.IsNullOrWhiteSpace(name))
+            if (provider.TryGetGameName(key, settings, out var name) && !string.IsNullOrWhiteSpace(name))
             {
                 return name;
             }

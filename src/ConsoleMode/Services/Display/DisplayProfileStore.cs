@@ -22,6 +22,93 @@ public static class DisplayProfileStore
 
     private sealed record ProfileEntry(string Id, string Name, string Path);
 
+    internal sealed record ProfileSnapshotEntry(string Id, string Name, string Summary);
+
+    public sealed class ProfileSnapshot
+    {
+        private readonly IReadOnlyDictionary<string, ProfileSnapshotEntry> _byId;
+        private readonly IReadOnlyDictionary<string, string> _nameToId;
+
+        internal ProfileSnapshot(
+            IReadOnlyDictionary<string, ProfileSnapshotEntry> byId,
+            IReadOnlyDictionary<string, string> nameToId)
+        {
+            _byId = byId;
+            _nameToId = nameToId;
+            Names = _byId.Values
+                .Where(entry => !string.Equals(entry.Id, DesktopProfileId, StringComparison.OrdinalIgnoreCase))
+                .Select(entry => entry.Name)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+
+        public IReadOnlyList<string> Names { get; }
+
+        public string? ResolveId(string? reference)
+        {
+            return TryResolve(reference, out var entry) ? entry.Id : null;
+        }
+
+        public string? GetDisplayName(string? reference)
+        {
+            if (TryResolve(reference, out var entry))
+            {
+                return entry.Name;
+            }
+
+            return string.IsNullOrWhiteSpace(reference) ? null : reference.Trim();
+        }
+
+        public string GetSummary(string? reference)
+        {
+            if (string.IsNullOrWhiteSpace(reference))
+            {
+                return string.Empty;
+            }
+
+            if (TryResolve(reference, out var entry))
+            {
+                return entry.Summary;
+            }
+
+            return Localizer.Format("ProfileNotFound", reference.Trim());
+        }
+
+        public IReadOnlyList<ProfileListItem> GetItems()
+        {
+            return _byId.Values
+                .Where(entry => !string.Equals(entry.Id, DesktopProfileId, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(entry => new ProfileListItem(entry.Id, entry.Name, entry.Summary))
+                .ToList();
+        }
+
+        private bool TryResolve(string? reference, out ProfileSnapshotEntry entry)
+        {
+            entry = null!;
+
+            if (string.IsNullOrWhiteSpace(reference))
+            {
+                return false;
+            }
+
+            var value = reference.Trim();
+
+            if (_byId.TryGetValue(value, out entry!))
+            {
+                return true;
+            }
+
+            if (_nameToId.TryGetValue(value, out var id) &&
+                _byId.TryGetValue(id, out entry!))
+            {
+                return true;
+            }
+
+            return false;
+        }
+    }
+
     public const string DesktopProfileId = "Desktop";
 
     public static void EnsureDirectory() => Directory.CreateDirectory(AppPaths.ProfilesDir);
@@ -633,20 +720,26 @@ public static class DisplayProfileStore
         }
     }
 
-    public static IReadOnlyList<ProfileListItem> GetProfileItems()
+    public static ProfileSnapshot CaptureSnapshot()
     {
         EnsureSummaryLanguage();
 
-        var items = new List<ProfileListItem>();
+        var entries = GetEntries();
+        var byId = new Dictionary<string, ProfileSnapshotEntry>(StringComparer.OrdinalIgnoreCase);
+        var nameToId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var entry in GetEntries()
-                     .Where(entry => !string.Equals(entry.Id, DesktopProfileId, StringComparison.OrdinalIgnoreCase))
-                     .OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase))
+        foreach (var entry in entries)
         {
-            items.Add(new ProfileListItem(entry.Id, entry.Name, GetCachedSummary(entry.Path)));
+            byId[entry.Id] = new ProfileSnapshotEntry(entry.Id, entry.Name, GetCachedSummary(entry.Path));
+            nameToId.TryAdd(entry.Name, entry.Id);
         }
 
-        return items;
+        return new ProfileSnapshot(byId, nameToId);
+    }
+
+    public static IReadOnlyList<ProfileListItem> GetProfileItems()
+    {
+        return CaptureSnapshot().GetItems();
     }
 
     public static string GetProfileSummary(string? name)

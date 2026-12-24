@@ -186,6 +186,13 @@
   <data name="ProfileRenamed" xml:space="preserve"><value>Profile renamed</value></data>
   <data name="ProfileDeleted" xml:space="preserve"><value>Profile deleted</value></data>
   <data name="ProfileApplied" xml:space="preserve"><value>Profile applied</value></data>
+  <data name="ProfileReverted" xml:space="preserve"><value>Display changes reverted</value></data>
+  <data name="ProfileRevertFailed" xml:space="preserve"><value>Failed to revert the previous display configuration.</value></data>
+  <data name="DisplayApplyConfirmTitle" xml:space="preserve"><value>Keep display settings?</value></data>
+  <data name="DisplayApplyMessage" xml:space="preserve"><value>New display settings are applied temporarily. Confirm to keep them.</value></data>
+  <data name="DisplayApplyCountdown" xml:space="preserve"><value>Reverting to the previous settings in {0} s</value></data>
+  <data name="DisplayApplyConfirmButton" xml:space="preserve"><value>Keep changes</value></data>
+  <data name="DisplayApplyCancelButton" xml:space="preserve"><value>Revert</value></data>
   <data name="ProfileNameRequired" xml:space="preserve"><value>Enter a profile name.</value></data>
   <data name="ProfileNameInvalid" xml:space="preserve"><value>The profile name is invalid.</value></data>
   <data name="ProfileExists" xml:space="preserve"><value>A profile with this name already exists.</value></data>

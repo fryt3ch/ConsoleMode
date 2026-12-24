@@ -264,24 +264,34 @@ public static class AudioSwitchService
         }
     }
 
-    private static void SetDefaultSafe(AudioEndpointRef device, string reason)
+    public static bool TryRestoreDefault(AudioEndpointRef? device)
+    {
+        if (device is null || string.IsNullOrWhiteSpace(device.Id))
+        {
+            return true;
+        }
+
+        return SetDefaultSafe(device, "restore");
+    }
+
+    private static bool SetDefaultSafe(AudioEndpointRef device, string reason)
     {
         var state = AudioDeviceNative.GetDeviceState(device.Id);
         if (state != AudioDeviceState.Active)
         {
             AppLogger.Warn(
                 $"Cannot {reason} audio device '{DeviceName(device)}': it is not available.");
-            return;
+            return false;
         }
 
         if (AudioDeviceNative.SetDefaultDevice(device.Id, out var error))
         {
             AppLogger.Info($"Audio output {reason}: '{DeviceName(device)}'.");
+            return true;
         }
-        else
-        {
-            AppLogger.Warn($"Failed to {reason} audio device '{DeviceName(device)}' ({error}).");
-        }
+
+        AppLogger.Warn($"Failed to {reason} audio device '{DeviceName(device)}' ({error}).");
+        return false;
     }
 
     private static void ClearPendingLocked()

@@ -186,6 +186,13 @@
   <data name="ProfileRenamed" xml:space="preserve"><value>Профиль переименован</value></data>
   <data name="ProfileDeleted" xml:space="preserve"><value>Профиль удалён</value></data>
   <data name="ProfileApplied" xml:space="preserve"><value>Профиль применён</value></data>
+  <data name="ProfileReverted" xml:space="preserve"><value>Изменения дисплеев отменены</value></data>
+  <data name="ProfileRevertFailed" xml:space="preserve"><value>Не удалось вернуть прежнюю конфигурацию дисплеев.</value></data>
+  <data name="DisplayApplyConfirmTitle" xml:space="preserve"><value>Сохранить параметры дисплея?</value></data>
+  <data name="DisplayApplyMessage" xml:space="preserve"><value>Новые параметры дисплея применены временно. Подтвердите, чтобы оставить их.</value></data>
+  <data name="DisplayApplyCountdown" xml:space="preserve"><value>Возврат к прежним настройкам через {0} с</value></data>
+  <data name="DisplayApplyConfirmButton" xml:space="preserve"><value>Оставить</value></data>
+  <data name="DisplayApplyCancelButton" xml:space="preserve"><value>Отменить</value></data>
   <data name="ProfileNameRequired" xml:space="preserve"><value>Введите имя профиля.</value></data>
   <data name="ProfileNameInvalid" xml:space="preserve"><value>Недопустимое имя профиля.</value></data>
   <data name="ProfileExists" xml:space="preserve"><value>Профиль с таким именем уже существует.</value></data>

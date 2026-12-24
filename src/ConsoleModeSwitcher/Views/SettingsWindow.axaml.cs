@@ -49,6 +49,7 @@ public sealed partial class SettingsWindow : Window
     private bool _suppressProfileSelection;
     private bool _togglingMonitoring;
     private bool _togglingSteamIntro;
+    private bool _applyingDisplayDraft;
     private List<ProfileListItem> _profileItems = new();
 
     private string? _editingId;
@@ -1385,23 +1386,138 @@ public sealed partial class SettingsWindow : Window
 
     private async void ApplyProfile_Click(object? sender, RoutedEventArgs e)
     {
+        if (_applyingDisplayDraft)
+        {
+            return;
+        }
+
         if (!TryBuildProfileFromEditor(out var profile, out var buildError))
         {
             SetStatus(buildError, isError: true);
             return;
         }
 
-        var (success, errorKey) = await Task.Run(() =>
+        _applyingDisplayDraft = true;
+        if (ApplyProfileButton is not null)
         {
-            var ok = DisplayProfileStore.TryApplyDraft(profile, out var error);
-            return (ok, error);
-        });
+            ApplyProfileButton.IsEnabled = false;
+        }
 
-        SetStatus(
-            success
-                ? Localizer.Get("ProfileApplied")
-                : Localizer.Get(errorKey == "MonitorNotConnected" ? "MonitorNotConnected" : "ProfileApplyFailed"),
-            isError: !success);
+        try
+        {
+            MonitorProfileFile? previousDisplay = null;
+            AudioEndpointRef? previousAudio = null;
+            string? errorKey = null;
+
+            var success = await Task.Run(() =>
+            {
+                if (!MonitorDisplayService.TryCaptureCurrent(out var captured) || captured is null)
+                {
+                    errorKey = "ProfileCaptureFailed";
+                    return false;
+                }
+
+                previousDisplay = captured;
+                previousAudio = AudioSwitchService.GetDefaultOutput();
+
+                if (DisplayProfileStore.TryApplyDraft(profile, out var applyError))
+                {
+                    return true;
+                }
+
+                errorKey = applyError;
+                return false;
+            });
+
+            if (!success)
+            {
+                SetStatus(Localizer.Get(MapApplyErrorKey(errorKey)), isError: true);
+                return;
+            }
+
+            if (_isClosed)
+            {
+                await Task.Run(() => RevertTemporaryDisplayChange(previousDisplay, previousAudio));
+                return;
+            }
+
+            var dialog = new DisplayApplyConfirmationWindow(TimeSpan.FromSeconds(10));
+            var confirmed = await dialog.ShowDialog<bool>(this);
+
+            if (confirmed)
+            {
+                SetStatus(Localizer.Get("ProfileApplied"), isError: false);
+                return;
+            }
+
+            var reverted = await Task.Run(() => RevertTemporaryDisplayChange(previousDisplay, previousAudio));
+
+            if (!_isClosed)
+            {
+                SetStatus(
+                    Localizer.Get(reverted ? "ProfileReverted" : "ProfileRevertFailed"),
+                    isError: !reverted,
+                    duration: reverted ? TimeSpan.FromSeconds(5) : null);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Failed to apply or revert the display profile", ex);
+
+            if (!_isClosed)
+            {
+                SetStatus(Localizer.Format("SaveError", ex.Message), isError: true);
+            }
+        }
+        finally
+        {
+            if (ApplyProfileButton is not null)
+            {
+                ApplyProfileButton.IsEnabled = true;
+            }
+
+            _applyingDisplayDraft = false;
+        }
+    }
+
+    private static string MapApplyErrorKey(string? errorKey) => errorKey switch
+    {
+        "MonitorNotConnected" => "MonitorNotConnected",
+        "ProfileCaptureFailed" => "ProfileCaptureFailed",
+        _ => "ProfileApplyFailed",
+    };
+
+    private static bool RevertTemporaryDisplayChange(
+        MonitorProfileFile? previousDisplay,
+        AudioEndpointRef? previousAudio)
+    {
+        var success = true;
+
+        AudioSwitchService.ClearPending();
+
+        if (previousDisplay is null)
+        {
+            success = false;
+            AppLogger.Warn("Cannot revert the temporary display configuration: the previous layout was not captured.");
+        }
+        else if (!MonitorDisplayService.TryApply(previousDisplay, out var displayError))
+        {
+            success = false;
+            AppLogger.Warn($"Failed to revert the temporary display configuration ({displayError}).");
+        }
+
+        if (previousAudio is not null && !AudioSwitchService.TryRestoreDefault(previousAudio))
+        {
+            success = false;
+            AppLogger.Warn("Failed to revert the audio output after cancelling the display profile apply.");
+        }
+
+        if (success)
+        {
+            AppLogger.Info("Temporary display configuration reverted.");
+        }
+
+        return success;
     }
 
     private async void SetConsoleProfile_Click(object? sender, RoutedEventArgs e)

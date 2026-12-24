@@ -51,11 +51,6 @@ public sealed class SteamLauncherProvider : ILauncherProvider
         _hideCts = null;
     }
 
-    public void ApplyStartupState(AppSettings settings)
-    {
-        SteamIntroService.ApplyStartupState(settings.DisableBigPictureIntro);
-    }
-
     public LauncherScanResult ScanGames(AppSettings settings)
     {
         var games = SteamGameScanner.ScanCached()

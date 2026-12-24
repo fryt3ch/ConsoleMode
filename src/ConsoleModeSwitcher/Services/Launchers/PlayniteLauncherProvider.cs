@@ -83,10 +83,6 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
     {
     }
 
-    public void ApplyStartupState(AppSettings settings)
-    {
-    }
-
     public LauncherScanResult ScanGames(AppSettings settings)
     {
         var result = PlayniteGameScanner.ScanLibrary(settings);

@@ -30,7 +30,6 @@ public interface ILauncherProvider
     void EnterConsoleMode(AppSettings settings);
     void ExitConsoleMode(AppSettings settings);
     void CancelPending();
-    void ApplyStartupState(AppSettings settings);
     LauncherScanResult ScanGames(AppSettings settings);
     string? GetRunningGameKey(AppSettings settings);
     bool TryGetGameName(string key, AppSettings settings, out string name);

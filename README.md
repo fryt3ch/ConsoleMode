@@ -358,7 +358,3 @@ Winget manifest templates live in `packaging/winget` and the generator is
 `scripts/generate-winget-manifests.ps1`. The release workflow only runs for changes under
 `src/ConsoleMode/**` or `ConsoleMode.sln`; documentation-only changes do not create a
 release or submit anything to winget.
-
-## License
-
-MIT

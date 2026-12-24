@@ -326,11 +326,11 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         if (heavy)
         {
             await UpdateGameProfileStateAsync(cancellationToken).ConfigureAwait(false);
+        }
 
-            if (_mode == EngineMode.Console)
-            {
-                AudioSwitchService.ProcessPending();
-            }
+        if (_mode == EngineMode.Console)
+        {
+            AudioSwitchService.ProcessPending();
         }
 
         var winHeld = NativeKeys.IsWinHeld();

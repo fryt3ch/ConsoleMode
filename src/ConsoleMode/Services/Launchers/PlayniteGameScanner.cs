@@ -31,6 +31,42 @@ public static class PlayniteGameScanner
     private static PlayniteGamesResult _lastResult = new(Array.Empty<PlayniteGame>(), LauncherScanStatus.Unavailable);
     private static bool _lockLogged;
     private static IReadOnlyDictionary<Guid, PlayniteGame>? _cachedLookup;
+    private static long _lastBackgroundRequestTick;
+
+    public static event Action? SnapshotChanged;
+
+    public static IReadOnlyDictionary<Guid, PlayniteGame>? GetCachedLookup()
+    {
+        return Volatile.Read(ref _cachedLookup);
+    }
+
+    public static void RequestBackgroundRefresh(AppSettings settings)
+    {
+        var now = Environment.TickCount64;
+        var previous = Interlocked.Read(ref _lastBackgroundRequestTick);
+
+        if (previous != 0 && now - previous < (long)TimeSpan.FromMinutes(10).TotalMilliseconds)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _lastBackgroundRequestTick, now, previous) != previous)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                ScanLibrary(settings);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Failed to refresh the Playnite library in background", ex);
+            }
+        });
+    }
 
     public static IReadOnlyList<PlayniteGame> ScanCached(AppSettings settings)
     {
@@ -153,6 +189,7 @@ public static class PlayniteGameScanner
     private static void ClearLookup()
     {
         Volatile.Write(ref _cachedLookup, null);
+        NotifySnapshotChanged();
     }
 
     private static void PublishLookup(IReadOnlyList<PlayniteGame> games)
@@ -164,6 +201,19 @@ public static class PlayniteGameScanner
         }
 
         Volatile.Write(ref _cachedLookup, lookup);
+        NotifySnapshotChanged();
+    }
+
+    private static void NotifySnapshotChanged()
+    {
+        try
+        {
+            SnapshotChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Playnite snapshot notification failed", ex);
+        }
     }
 
     private static List<PlayniteGame> ReadGames(string dbPath)

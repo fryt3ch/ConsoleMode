@@ -5,6 +5,9 @@ namespace ConsoleMode.Services;
 
 public static class SettingsStore
 {
+    private static readonly object FileGate = new();
+    private static readonly SemaphoreSlim SaveQueue = new(1, 1);
+
     public static AppSettings Load()
     {
         AppPaths.EnsureCreated();
@@ -38,15 +41,50 @@ public static class SettingsStore
         try
         {
             Normalize(settings);
-            Directory.CreateDirectory(AppPaths.Root);
             var json = JsonSerializer.Serialize(settings, AppJsonContext.Default.AppSettings);
-            File.WriteAllText(AppPaths.ConfigPath, json);
+            WriteJsonFile(json);
             AppLogger.Info($"Settings saved to {AppPaths.ConfigPath}");
         }
         catch (Exception ex)
         {
             AppLogger.Error("Failed to save settings", ex);
             throw;
+        }
+    }
+
+    public static async Task SaveAsync(AppSettings settings)
+    {
+        try
+        {
+            Normalize(settings);
+            var json = JsonSerializer.Serialize(settings, AppJsonContext.Default.AppSettings);
+            await SaveQueue.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await Task.Run(() => WriteJsonFile(json)).ConfigureAwait(false);
+            }
+            finally
+            {
+                SaveQueue.Release();
+            }
+
+            AppLogger.Info($"Settings saved to {AppPaths.ConfigPath}");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Failed to save settings", ex);
+            throw;
+        }
+    }
+
+    private static void WriteJsonFile(string json)
+    {
+        lock (FileGate)
+        {
+            Directory.CreateDirectory(AppPaths.Root);
+            var tempPath = AppPaths.ConfigPath + ".tmp";
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, AppPaths.ConfigPath, overwrite: true);
         }
     }
 

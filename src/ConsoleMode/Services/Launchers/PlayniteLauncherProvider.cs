@@ -95,11 +95,15 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
 
     public string? GetRunningGameKey(AppSettings settings)
     {
-        var games = PlayniteGameScanner.ScanCached(settings);
-        if (games.Count == 0)
+        PlayniteGameScanner.RequestBackgroundRefresh(settings);
+
+        var lookup = PlayniteGameScanner.GetCachedLookup();
+        if (lookup is null || lookup.Count == 0)
         {
             return null;
         }
+
+        var games = lookup.Values;
 
         var steamAppId = SteamGameScanner.GetRunningAppId();
         if (steamAppId > 0)

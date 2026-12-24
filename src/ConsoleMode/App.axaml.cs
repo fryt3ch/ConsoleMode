@@ -34,6 +34,10 @@ public sealed partial class App : Application
                 {
                     _host.OpenSettings();
                 }
+                else
+                {
+                    _host.PrewarmSettingsWindow();
+                }
             }
             catch (Exception ex)
             {

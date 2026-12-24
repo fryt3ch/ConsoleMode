@@ -16,6 +16,7 @@ public static class DisplayProfileStore
     private static Dictionary<string, string>? _nameToId;
     private static Dictionary<string, DateTime>? _entryStamps;
     private static string? _summaryLanguage;
+    private static long _lastIndexCheckTick;
 
     private static readonly object DesktopWriteGate = new();
     private static FileStream? _desktopLock;
@@ -832,23 +833,35 @@ public static class DisplayProfileStore
     {
         EnsureDirectory();
 
-        List<string> files;
-
-        try
-        {
-            files = Directory
-                .EnumerateFiles(AppPaths.ProfilesDir, "*.json", SearchOption.TopDirectoryOnly)
-                .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error("Failed to enumerate display profiles", ex);
-            return Array.Empty<ProfileEntry>();
-        }
-
         lock (IndexGate)
         {
+            var now = Environment.TickCount64;
+
+            if (_entries is not null &&
+                _entryStamps is not null &&
+                _lastIndexCheckTick != 0 &&
+                now - _lastIndexCheckTick < 1000)
+            {
+                return _entries;
+            }
+
+            List<string> files;
+
+            try
+            {
+                files = Directory
+                    .EnumerateFiles(AppPaths.ProfilesDir, "*.json", SearchOption.TopDirectoryOnly)
+                    .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Failed to enumerate display profiles", ex);
+                return Array.Empty<ProfileEntry>();
+            }
+
+            _lastIndexCheckTick = now;
+
             if (_entries is not null &&
                 _entryStamps is not null &&
                 files.Count == _entryStamps.Count &&
@@ -935,6 +948,7 @@ public static class DisplayProfileStore
             _byId = null;
             _nameToId = null;
             _entryStamps = null;
+            _lastIndexCheckTick = 0;
         }
     }
 

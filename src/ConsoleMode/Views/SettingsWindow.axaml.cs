@@ -27,7 +27,23 @@ public sealed partial class SettingsWindow : Window
     private readonly List<string> _logLines = new();
     private readonly SemaphoreSlim _saveGate = new(1, 1);
 
+    private static readonly TimeSpan ProfilesRefreshInterval = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ProfileListRefreshInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan GamesRefreshInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan AudioRefreshInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan MonitorsRefreshInterval = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan PlayniteDetectionInterval = TimeSpan.FromSeconds(10);
+
     private AppSettings _working;
+    private DisplayProfileStore.ProfileSnapshot? _profileSnapshot;
+    private CancellationTokenSource? _autoSaveCts;
+    private bool _autoSavePending;
+    private long _lastProfilesRefreshTick;
+    private long _lastProfileListRefreshTick;
+    private long _lastGamesRefreshTick;
+    private long _lastAudioRefreshTick;
+    private long _lastMonitorsRefreshTick;
+    private long _lastPlayniteDetectionTick;
     private List<LauncherGame> _launcherGames = new();
     private string _gamesLauncherId = LauncherIds.Steam;
     private LauncherScanStatus _gamesScanStatus = LauncherScanStatus.Live;
@@ -210,6 +226,7 @@ public sealed partial class SettingsWindow : Window
         }
 
         e.Cancel = true;
+        _ = FlushPendingAutoSaveAsync();
         EndSession();
         Hide();
     }
@@ -255,6 +272,9 @@ public sealed partial class SettingsWindow : Window
         _refreshTimer.Tick += (_, _) => RefreshTimer_Tick();
         _refreshTimer.Start();
 
+        SteamGameScanner.SnapshotChanged += OnLauncherSnapshotChanged;
+        PlayniteGameScanner.SnapshotChanged += OnLauncherSnapshotChanged;
+
         UpdateWindowBackground();
         ApplyWindowChrome();
         UpdateNavSelection();
@@ -286,6 +306,9 @@ public sealed partial class SettingsWindow : Window
 
         _refreshTimer?.Stop();
         _refreshTimer = null;
+
+        SteamGameScanner.SnapshotChanged -= OnLauncherSnapshotChanged;
+        PlayniteGameScanner.SnapshotChanged -= OnLauncherSnapshotChanged;
 
         _logFlushTimer?.Stop();
         _logFlushTimer = null;
@@ -345,16 +368,24 @@ public sealed partial class SettingsWindow : Window
             }
 
             _ = RefreshProfilesAsync();
-            _ = RefreshProfileListAsync();
             _ = RebuildRulesListAsync();
-            _ = RefreshGamesAsync();
-            _ = RefreshMonitorsAsync();
-            _ = RefreshAudioDevicesAsync();
+            RefreshActiveTab(force: false);
         }
         catch (Exception ex)
         {
             AppLogger.Error("Failed to initialize settings window", ex);
         }
+    }
+
+    private void OnLauncherSnapshotChanged()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isClosed && _sessionActive)
+            {
+                RebuildRulesList();
+            }
+        });
     }
 
     private void SubscribeLog()
@@ -578,6 +609,7 @@ public sealed partial class SettingsWindow : Window
             return;
         }
 
+        _lastPlayniteDetectionTick = Environment.TickCount64;
         _playniteDetectionCts?.Cancel();
         _playniteDetectionCts?.Dispose();
 
@@ -774,9 +806,9 @@ public sealed partial class SettingsWindow : Window
         _gamesLauncherId = LauncherRegistry.Normalize(_working.Launcher);
         LauncherGameCombo.ItemsSource = _launcherGames;
         LauncherGameCombo.SelectedItem = null;
+        _lastGamesRefreshTick = 0;
         UpdateGamesStatus();
         RebuildRulesList();
-        _ = RefreshGamesAsync();
     }
 
     private async void BrowsePlayniteButton_Click(object? sender, RoutedEventArgs e)
@@ -808,6 +840,59 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
+    private static bool IsDue(long lastTick, TimeSpan interval) =>
+        lastTick == 0 || Environment.TickCount64 - lastTick >= (long)interval.TotalMilliseconds;
+
+    private void RefreshActiveTab(bool force)
+    {
+        if (_isClosed || !_sessionActive)
+        {
+            return;
+        }
+
+        if (Tabs.SelectedItem == GeneralTab)
+        {
+            if (force || IsDue(_lastProfilesRefreshTick, ProfilesRefreshInterval))
+            {
+                _ = RefreshProfilesAsync();
+            }
+
+            if (force || IsDue(_lastPlayniteDetectionTick, PlayniteDetectionInterval))
+            {
+                SchedulePlayniteDetection(debounce: false);
+            }
+        }
+        else if (Tabs.SelectedItem == ProfilesTab)
+        {
+            if (force || IsDue(_lastProfileListRefreshTick, ProfileListRefreshInterval))
+            {
+                _ = RefreshProfileListAsync();
+            }
+
+            if (force || IsDue(_lastAudioRefreshTick, AudioRefreshInterval))
+            {
+                _ = RefreshAudioDevicesAsync();
+            }
+
+            if (force || IsDue(_lastMonitorsRefreshTick, MonitorsRefreshInterval))
+            {
+                _ = RefreshMonitorsAsync();
+            }
+        }
+        else if (Tabs.SelectedItem == GamesTab)
+        {
+            if (force || IsDue(_lastProfilesRefreshTick, ProfilesRefreshInterval))
+            {
+                _ = RefreshProfilesAsync();
+            }
+
+            if (force || IsDue(_lastGamesRefreshTick, GamesRefreshInterval))
+            {
+                _ = RefreshGamesAsync();
+            }
+        }
+    }
+
     private void RefreshTimer_Tick()
     {
         if (_isClosed || !_sessionActive)
@@ -819,21 +904,45 @@ public sealed partial class SettingsWindow : Window
 
         if (Tabs.SelectedItem == GeneralTab)
         {
-            RefreshProfiles();
+            if (IsDue(_lastProfilesRefreshTick, ProfilesRefreshInterval))
+            {
+                _ = RefreshProfilesAsync();
+            }
 
-            if (string.Equals(LauncherRegistry.Normalize(_working.Launcher), LauncherIds.Playnite, StringComparison.Ordinal))
+            if (string.Equals(LauncherRegistry.Normalize(_working.Launcher), LauncherIds.Playnite, StringComparison.Ordinal) &&
+                IsDue(_lastPlayniteDetectionTick, PlayniteDetectionInterval))
             {
                 SchedulePlayniteDetection(debounce: false);
             }
         }
         else if (Tabs.SelectedItem == GamesTab)
         {
-            RefreshProfiles();
-            _ = RefreshGamesAsync();
+            if (IsDue(_lastProfilesRefreshTick, ProfilesRefreshInterval))
+            {
+                _ = RefreshProfilesAsync();
+            }
+
+            if (IsDue(_lastGamesRefreshTick, GamesRefreshInterval))
+            {
+                _ = RefreshGamesAsync();
+            }
         }
         else if (Tabs.SelectedItem == ProfilesTab)
         {
-            RefreshProfileList();
+            if (IsDue(_lastProfileListRefreshTick, ProfileListRefreshInterval))
+            {
+                _ = RefreshProfileListAsync();
+            }
+
+            if (IsDue(_lastAudioRefreshTick, AudioRefreshInterval))
+            {
+                _ = RefreshAudioDevicesAsync();
+            }
+
+            if (IsDue(_lastMonitorsRefreshTick, MonitorsRefreshInterval))
+            {
+                _ = RefreshMonitorsAsync();
+            }
         }
     }
 
@@ -850,6 +959,7 @@ public sealed partial class SettingsWindow : Window
         }
 
         _refreshingProfiles = true;
+        _lastProfilesRefreshTick = Environment.TickCount64;
         var previousSuppressAutoSave = _suppressAutoSave;
         _suppressAutoSave = true;
 
@@ -861,6 +971,7 @@ public sealed partial class SettingsWindow : Window
                 return;
             }
 
+            _profileSnapshot = snapshot;
             UpdateProfileCombo(RuleProfileCombo, snapshot);
             UpdateComboProfileTooltip(RuleProfileCombo, string.Empty, snapshot);
         }
@@ -899,6 +1010,7 @@ public sealed partial class SettingsWindow : Window
         }
 
         _refreshingProfileList = true;
+        _lastProfileListRefreshTick = Environment.TickCount64;
 
         try
         {
@@ -933,6 +1045,7 @@ public sealed partial class SettingsWindow : Window
                     return;
                 }
 
+                _profileSnapshot = snapshot;
                 var consoleId = snapshot.ResolveId(_working.ConsoleMode) ??
                                 (string.IsNullOrWhiteSpace(_working.ConsoleMode) ? null : _working.ConsoleMode.Trim());
 
@@ -1065,6 +1178,7 @@ public sealed partial class SettingsWindow : Window
         }
 
         _refreshingMonitors = true;
+        _lastMonitorsRefreshTick = Environment.TickCount64;
 
         try
         {
@@ -1115,6 +1229,7 @@ public sealed partial class SettingsWindow : Window
         }
 
         _refreshingAudio = true;
+        _lastAudioRefreshTick = Environment.TickCount64;
 
         try
         {
@@ -1912,6 +2027,7 @@ public sealed partial class SettingsWindow : Window
         }
 
         _refreshingGames = true;
+        _lastGamesRefreshTick = Environment.TickCount64;
 
         try
         {
@@ -2078,49 +2194,6 @@ public sealed partial class SettingsWindow : Window
         Dictionary<string, string> rules,
         AppSettings settings)
     {
-        var needsSteamScan = false;
-        var needsPlayniteScan = false;
-
-        foreach (var key in rules.Keys)
-        {
-            if (key.StartsWith("appid:", StringComparison.OrdinalIgnoreCase) &&
-                ulong.TryParse(key["appid:".Length..], out var appId) &&
-                !SteamGameScanner.TryGetCachedGame(appId, out _))
-            {
-                needsSteamScan = true;
-            }
-            else if (key.StartsWith("playnite:", StringComparison.OrdinalIgnoreCase) &&
-                     Guid.TryParse(key["playnite:".Length..], out var gameId) &&
-                     !PlayniteGameScanner.TryGetCachedGame(gameId, out _))
-            {
-                needsPlayniteScan = true;
-            }
-        }
-
-        if (needsSteamScan)
-        {
-            try
-            {
-                SteamGameScanner.ScanCached();
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Error("Failed to scan Steam games", ex);
-            }
-        }
-
-        if (needsPlayniteScan)
-        {
-            try
-            {
-                PlayniteGameScanner.ScanCached(settings);
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Error("Failed to scan Playnite games", ex);
-            }
-        }
-
         var snapshot = DisplayProfileStore.CaptureSnapshot();
         var normalized = new Dictionary<string, string>(rules.Count, StringComparer.OrdinalIgnoreCase);
         var items = new List<GameRuleItem>(rules.Count);
@@ -2222,23 +2295,13 @@ public sealed partial class SettingsWindow : Window
         UpdateNavSelection();
         UpdateHeaderSubtitle();
 
-        if (Tabs.SelectedItem == ProfilesTab)
-        {
-            RefreshProfileList();
-            _ = RefreshAudioDevicesAsync();
-
-            if (_monitors.Count == 0)
-            {
-                _ = RefreshMonitorsAsync();
-            }
-        }
-        else if (Tabs.SelectedItem == LogTab)
+        if (Tabs.SelectedItem == LogTab)
         {
             UpdateLogView(scrollToEnd: true);
         }
-        else if (Tabs.SelectedItem == GeneralTab)
+        else
         {
-            RefreshProfiles();
+            RefreshActiveTab(force: true);
         }
     }
 
@@ -2768,7 +2831,58 @@ public sealed partial class SettingsWindow : Window
             return;
         }
 
-        _ = AutoSaveAsync();
+        _autoSavePending = true;
+        _autoSaveCts?.Cancel();
+        _autoSaveCts?.Dispose();
+
+        var cts = new CancellationTokenSource();
+        _autoSaveCts = cts;
+        var token = cts.Token;
+
+        _ = AutoSaveDelayedAsync(token);
+    }
+
+    private async Task AutoSaveDelayedAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(400, token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (_isClosed || token.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _autoSavePending = false;
+        await AutoSaveAsync().ConfigureAwait(true);
+    }
+
+    private void CancelPendingAutoSave()
+    {
+        _autoSavePending = false;
+        _autoSaveCts?.Cancel();
+        _autoSaveCts?.Dispose();
+        _autoSaveCts = null;
+    }
+
+    public async Task FlushPendingAutoSaveAsync()
+    {
+        var shouldSave = _autoSavePending;
+        CancelPendingAutoSave();
+
+        if (shouldSave && !_isClosed)
+        {
+            await AutoSaveAsync().ConfigureAwait(true);
+            return;
+        }
+
+        await _saveGate.WaitAsync().ConfigureAwait(true);
+        _saveGate.Release();
     }
 
     private async Task AutoSaveAsync()
@@ -2782,7 +2896,7 @@ public sealed partial class SettingsWindow : Window
                 return;
             }
 
-            if (await PersistAsync() && !_isClosed)
+            if (await PersistAsync() && !_isClosed && _sessionActive)
             {
                 ClearStatus();
             }
@@ -2791,7 +2905,7 @@ public sealed partial class SettingsWindow : Window
         {
             AppLogger.Error("Failed to apply settings", ex);
 
-            if (!_isClosed)
+            if (!_isClosed && _sessionActive)
             {
                 SetStatus(Localizer.Format("SaveError", ex.Message), isError: true);
             }
@@ -2804,6 +2918,8 @@ public sealed partial class SettingsWindow : Window
 
     private async Task<bool> PersistAsync()
     {
+        CancelPendingAutoSave();
+
         if (!TryBuildSettings(out var settings, out var error))
         {
             if (!_isClosed)
@@ -2826,7 +2942,7 @@ public sealed partial class SettingsWindow : Window
         settings.Language = _working.Language;
 
         var consoleReference = _working.ConsoleMode?.Trim() ?? string.Empty;
-        settings.ConsoleMode = DisplayProfileStore.ResolveId(consoleReference) ?? consoleReference;
+        settings.ConsoleMode = _profileSnapshot?.ResolveId(consoleReference) ?? consoleReference;
         settings.DesktopMode = DisplayProfileStore.DesktopProfileId;
 
         settings.Launcher = LauncherCombo.SelectedIndex == 1 ? LauncherIds.Playnite : LauncherIds.Steam;

@@ -15,12 +15,20 @@ public sealed record SteamGame(ulong AppId, string Name, string Source)
 public static class SteamGameScanner
 {
     private static readonly object CacheLock = new();
+    private static readonly object ScanGate = new();
+    private static readonly object ShortcutCacheGate = new();
     private static readonly Dictionary<string, (DateTime MtimeUtc, SteamGame Game)> ManifestCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, (DateTime MtimeUtc, long Length, IReadOnlyList<SteamGame> Games)> ShortcutCache =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private static string? _librariesRoot;
     private static DateTime _librariesFileMtime;
     private static List<string>? _librariesCache;
     private static IReadOnlyDictionary<ulong, SteamGame>? _cachedLookup;
+    private static IReadOnlyList<SteamGame>? _lastScanResult;
+    private static long _lastScanTick;
+
+    public static event Action? SnapshotChanged;
 
     public static string? GetSteamPath()
     {
@@ -65,6 +73,23 @@ public static class SteamGameScanner
     }
 
     public static IReadOnlyList<SteamGame> ScanCached(string? steamPath = null)
+    {
+        lock (ScanGate)
+        {
+            var now = Environment.TickCount64;
+            if (_lastScanResult is not null && now - _lastScanTick < 5000)
+            {
+                return _lastScanResult;
+            }
+
+            var result = ScanCachedCore(steamPath);
+            _lastScanResult = result;
+            _lastScanTick = Environment.TickCount64;
+            return result;
+        }
+    }
+
+    private static IReadOnlyList<SteamGame> ScanCachedCore(string? steamPath)
     {
         steamPath ??= GetSteamPath();
         if (string.IsNullOrWhiteSpace(steamPath) || !Directory.Exists(steamPath))
@@ -116,6 +141,19 @@ public static class SteamGameScanner
         }
 
         Volatile.Write(ref _cachedLookup, lookup);
+        NotifySnapshotChanged();
+    }
+
+    private static void NotifySnapshotChanged()
+    {
+        try
+        {
+            SnapshotChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Steam snapshot notification failed", ex);
+        }
     }
 
     public static ulong GetRunningAppId()
@@ -325,7 +363,21 @@ public static class SteamGameScanner
         {
             try
             {
+                var info = new FileInfo(file);
+                lock (ShortcutCacheGate)
+                {
+                    if (ShortcutCache.TryGetValue(file, out var cached) &&
+                        cached.MtimeUtc == info.LastWriteTimeUtc &&
+                        cached.Length == info.Length)
+                    {
+                        result.AddRange(cached.Games);
+                        continue;
+                    }
+                }
+
                 var data = ReadShortcutVdf(file);
+                var games = new List<SteamGame>();
+
                 foreach (var value in data.Values)
                 {
                     if (value is not Dictionary<string, object?> shortcut)
@@ -348,8 +400,15 @@ public static class SteamGameScanner
                         ? rawName?.ToString() ?? string.Empty
                         : string.Empty;
 
-                    result.Add(new SteamGame(appId, name, "Shortcut"));
+                    games.Add(new SteamGame(appId, name, "Shortcut"));
                 }
+
+                lock (ShortcutCacheGate)
+                {
+                    ShortcutCache[file] = (info.LastWriteTimeUtc, info.Length, games);
+                }
+
+                result.AddRange(games);
             }
             catch (Exception ex)
             {

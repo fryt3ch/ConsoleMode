@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using ConsoleMode.Localization;
@@ -14,6 +15,7 @@ public sealed class AppHost : IEngineStatusProvider
     private ConsoleModeEngine? _engine;
     private TrayIconService? _tray;
     private SettingsWindow? _settingsWindow;
+    private LauncherSnapshotUpdater? _launcherUpdater;
     private EventWaitHandle? _activationEvent;
     private Thread? _activationThread;
 
@@ -95,6 +97,10 @@ public sealed class AppHost : IEngineStatusProvider
 
         _engine.Start();
         StartActivationListener();
+
+        _launcherUpdater = new LauncherSnapshotUpdater(() => _settings.PlaynitePath);
+        _launcherUpdater.Start();
+
         AppLogger.Info("Console Mode started.");
     }
 
@@ -171,8 +177,33 @@ public sealed class AppHost : IEngineStatusProvider
         }
     }
 
-    private void CreateSettingsWindow()
+    public void PrewarmSettingsWindow()
     {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_settingsWindow is not null)
+            {
+                return;
+            }
+
+            try
+            {
+                EnsureSettingsWindow();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Failed to prewarm settings window", ex);
+            }
+        }, DispatcherPriority.ApplicationIdle);
+    }
+
+    private SettingsWindow EnsureSettingsWindow()
+    {
+        if (_settingsWindow is not null)
+        {
+            return _settingsWindow;
+        }
+
         var window = new SettingsWindow(
             _settings.Clone(),
             ApplySettingsAsync,
@@ -185,6 +216,12 @@ public sealed class AppHost : IEngineStatusProvider
 
         window.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow = window;
+        return window;
+    }
+
+    private void CreateSettingsWindow()
+    {
+        var window = EnsureSettingsWindow();
         window.ShowFromHost();
         BringToFront(window);
     }
@@ -197,16 +234,29 @@ public sealed class AppHost : IEngineStatusProvider
 
     private static void BringToFront(SettingsWindow window)
     {
+        window.Activate();
+
+        var handle = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        if (handle != IntPtr.Zero && SetForegroundWindow(handle))
+        {
+            return;
+        }
+
         window.Topmost = true;
         window.Activate();
         Dispatcher.UIThread.Post(() => window.Topmost = false);
     }
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
     public async Task ApplySettingsAsync(AppSettings settings, bool autostart)
     {
-        if (autostart != AutostartService.IsEnabled())
+        var currentAutostart = await Task.Run(AutostartService.IsEnabled).ConfigureAwait(true);
+        if (autostart != currentAutostart)
         {
-            AutostartService.SetEnabled(autostart);
+            await Task.Run(() => AutostartService.SetEnabled(autostart)).ConfigureAwait(true);
         }
 
         if (_engine is not null)
@@ -220,7 +270,7 @@ public sealed class AppHost : IEngineStatusProvider
             LauncherRegistry.Normalize(settings.Launcher),
             StringComparison.Ordinal);
 
-        SettingsStore.Save(settings);
+        await SettingsStore.SaveAsync(settings).ConfigureAwait(true);
         _settings = settings;
 
         if (launcherChanged)
@@ -280,33 +330,31 @@ public sealed class AppHost : IEngineStatusProvider
             await _engine.UpdateRulesAsync(_settings.GameProfiles).ConfigureAwait(true);
         }
 
-        SettingsStore.Save(_settings);
+        await SettingsStore.SaveAsync(_settings).ConfigureAwait(true);
         AppLogger.Info("Game profile rules saved.");
     }
 
-    public Task SetLanguageAsync(string language)
+    public async Task SetLanguageAsync(string language)
     {
         language = Localizer.Normalize(language);
         _settings.Language = language;
 
-        SettingsStore.Save(_settings);
         Localizer.Instance.SetLanguage(language);
         _tray?.RefreshLocalization();
 
+        await SettingsStore.SaveAsync(_settings).ConfigureAwait(true);
         AppLogger.Info($"Language set to {language}.");
-        return Task.CompletedTask;
     }
 
-    public Task SetThemeAsync(string theme)
+    public async Task SetThemeAsync(string theme)
     {
         theme = ThemeService.Normalize(theme);
         _settings.Theme = theme;
 
-        SettingsStore.Save(_settings);
         ThemeService.Apply(theme);
 
+        await SettingsStore.SaveAsync(_settings).ConfigureAwait(true);
         AppLogger.Info($"Theme set to {theme}.");
-        return Task.CompletedTask;
     }
 
     public async Task ToggleMonitoringAsync()
@@ -320,7 +368,7 @@ public sealed class AppHost : IEngineStatusProvider
         await _engine.SetMonitoringEnabledAsync(enabled).ConfigureAwait(true);
 
         _settings.MonitoringEnabled = enabled;
-        SettingsStore.Save(_settings);
+        await SettingsStore.SaveAsync(_settings).ConfigureAwait(true);
         _tray?.UpdateState(_engine.CurrentState);
     }
 
@@ -358,8 +406,24 @@ public sealed class AppHost : IEngineStatusProvider
         }
 
         DisplayProfileStore.UnlockDesktopProfile();
-        _settingsWindow?.CloseForShutdown();
+
+        if (_settingsWindow is not null)
+        {
+            try
+            {
+                await _settingsWindow.FlushPendingAutoSaveAsync().ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Failed to flush pending settings before exit", ex);
+            }
+
+            _settingsWindow.CloseForShutdown();
+        }
+
+        _launcherUpdater?.Dispose();
         _tray?.Dispose();
+        AppLogger.Flush(TimeSpan.FromSeconds(2));
         _desktop.Shutdown();
     }
 

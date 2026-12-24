@@ -14,7 +14,7 @@
     <Platforms>x64</Platforms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SatelliteResourceLanguages>en;ru</SatelliteResourceLanguages>
-    <NoWarn>$(NoWarn);AVLN3001</NoWarn>
+    <NoWarn>$(NoWarn);AVLN3001;IL2026;IL2104</NoWarn>
     <PublishTrimmed Condition="'$(Configuration)' == 'Release'">true</PublishTrimmed>
     <TrimMode Condition="'$(Configuration)' == 'Release'">full</TrimMode>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>

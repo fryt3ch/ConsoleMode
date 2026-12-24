@@ -27,6 +27,24 @@
   <data name="LangRussian" xml:space="preserve"><value>Русский</value></data>
   <data name="LangEnglish" xml:space="preserve"><value>Английский</value></data>
 
+  <data name="SectionLauncher" xml:space="preserve"><value>Лаунчер</value></data>
+  <data name="LauncherLabel" xml:space="preserve"><value>Игровой лаунчер</value></data>
+  <data name="LauncherTooltip" xml:space="preserve"><value>Лаунчер, используемый в режиме консоли. Набор настроек зависит от выбранного лаунчера.</value></data>
+  <data name="LauncherSteam" xml:space="preserve"><value>Steam</value></data>
+  <data name="LauncherPlaynite" xml:space="preserve"><value>Playnite</value></data>
+  <data name="PlaynitePathLabel" xml:space="preserve"><value>Исполняемый файл Playnite</value></data>
+  <data name="PlaynitePathTooltip" xml:space="preserve"><value>Путь к Playnite.FullscreenApp.exe. Оставьте пустым для автоопределения.</value></data>
+  <data name="PlaynitePathPlaceholder" xml:space="preserve"><value>Автоопределение</value></data>
+  <data name="PlaynitePathHint" xml:space="preserve"><value>Пусто = автоопределение. Выберите Playnite.FullscreenApp.exe.</value></data>
+  <data name="BrowsePlayniteTitle" xml:space="preserve"><value>Выберите Playnite.FullscreenApp.exe</value></data>
+  <data name="RequirePlayniteLabel" xml:space="preserve"><value>Требовать Playnite</value></data>
+  <data name="RequirePlayniteTooltip" xml:space="preserve"><value>Не входить без Playnite и выходить при закрытии Playnite.</value></data>
+  <data name="PlayniteExitLabel" xml:space="preserve"><value>При выходе из режима консоли</value></data>
+  <data name="PlayniteExitTooltip" xml:space="preserve"><value>Что делать с Playnite при выходе из режима консоли.</value></data>
+  <data name="PlayniteExitClose" xml:space="preserve"><value>Закрыть Playnite</value></data>
+  <data name="PlayniteExitDesktop" xml:space="preserve"><value>Переключить в Desktop Mode</value></data>
+  <data name="PlayniteExitLeave" xml:space="preserve"><value>Оставить запущенным</value></data>
+
   <data name="SectionMonitorProfiles" xml:space="preserve"><value>Профили мониторов</value></data>
   <data name="ConsoleProfileLabel" xml:space="preserve"><value>Профиль режима консоли</value></data>
   <data name="DesktopProfileLabel" xml:space="preserve"><value>Профиль рабочего стола</value></data>
@@ -74,7 +92,7 @@
 
   <data name="GamesTitle" xml:space="preserve"><value>Профили для игр</value></data>
   <data name="GamesDescription" xml:space="preserve"><value>Пока активен режим консоли, для указанной игры используется отдельный профиль монитора.</value></data>
-  <data name="GamesDescriptionTooltip" xml:space="preserve"><value>Правила сопоставляются по Steam app id или имени процесса.</value></data>
+  <data name="GamesDescriptionTooltip" xml:space="preserve"><value>Правила сопоставляются по игре лаунчера или имени процесса.</value></data>
   <data name="RulesCount" xml:space="preserve"><value>Правил: {0}</value></data>
   <data name="NoRules" xml:space="preserve"><value>Правил пока нет</value></data>
   <data name="ColumnGame" xml:space="preserve"><value>Игра</value></data>
@@ -84,17 +102,27 @@
   <data name="SteamGameLabel" xml:space="preserve"><value>Steam-игра</value></data>
   <data name="SteamGamePlaceholder" xml:space="preserve"><value>Выберите установленную игру…</value></data>
   <data name="SteamGameTooltip" xml:space="preserve"><value>Установленные игры Steam и ярлыки.</value></data>
-  <data name="ManualProcessLabel" xml:space="preserve"><value>…или имя процесса (не из Steam)</value></data>
+  <data name="PlayniteGameLabel" xml:space="preserve"><value>Игра Playnite</value></data>
+  <data name="PlayniteGamePlaceholder" xml:space="preserve"><value>Выберите установленную игру…</value></data>
+  <data name="PlayniteGameTooltip" xml:space="preserve"><value>Установленные игры Playnite.</value></data>
+  <data name="GamePickerPlaceholder" xml:space="preserve"><value>Выберите установленную игру…</value></data>
+  <data name="GamePickerTooltip" xml:space="preserve"><value>Установленные игры выбранного лаунчера.</value></data>
+  <data name="ManualProcessLabel" xml:space="preserve"><value>…или имя процесса</value></data>
   <data name="ManualProcessPlaceholder" xml:space="preserve"><value>например, EldenRing.exe</value></data>
   <data name="ManualProcessTooltip" xml:space="preserve"><value>Можно указать имя процесса без .exe.</value></data>
   <data name="RuleProfilePlaceholder" xml:space="preserve"><value>Профиль монитора</value></data>
   <data name="AddButton" xml:space="preserve"><value>Добавить</value></data>
   <data name="GamesFound" xml:space="preserve"><value>Найдено игр: {0}</value></data>
+  <data name="GamesFoundCached" xml:space="preserve"><value>Найдено игр: {0} (кэш)</value></data>
   <data name="GamesNotFound" xml:space="preserve"><value>Игры не найдены</value></data>
-  <data name="GamesSearching" xml:space="preserve"><value>Поиск игр Steam…</value></data>
+  <data name="PlayniteGamesLockedStatus" xml:space="preserve"><value>Playnite запущен — список игр появится после его закрытия</value></data>
+  <data name="PlayniteGamesLockedTooltip" xml:space="preserve"><value>Пока Playnite запущен, база библиотеки заблокирована и недоступна для чтения. Закройте Playnite — список обновится автоматически в течение пары секунд.</value></data>
+  <data name="PlayniteGamesCachedTooltip" xml:space="preserve"><value>Playnite запущен и блокирует базу библиотеки. Показан кэш от {0}. Закройте Playnite — список обновится автоматически.</value></data>
+  <data name="PlayniteGamesUnavailableTooltip" xml:space="preserve"><value>База библиотеки Playnite не найдена. Запустите Playnite один раз или укажите путь к нему в разделе «Общие».</value></data>
+  <data name="GamesSearching" xml:space="preserve"><value>Поиск игр…</value></data>
   <data name="GamesError" xml:space="preserve"><value>Ошибка поиска игр</value></data>
   <data name="AddRuleNeedProfile" xml:space="preserve"><value>Укажите профиль монитора.</value></data>
-  <data name="AddRuleNeedGame" xml:space="preserve"><value>Выберите Steam-игру или введите имя процесса.</value></data>
+  <data name="AddRuleNeedGame" xml:space="preserve"><value>Выберите игру или введите имя процесса.</value></data>
   <data name="AddRuleUnknownGame" xml:space="preserve"><value>Не удалось определить игру.</value></data>
   <data name="AddRuleAdded" xml:space="preserve"><value>Добавлено: {0} → {1}</value></data>
   <data name="ProcessSuffix" xml:space="preserve"><value>{0} (процесс)</value></data>

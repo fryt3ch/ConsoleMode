@@ -54,8 +54,11 @@ public static class SettingsStore
     {
         settings.Language = Localizer.Normalize(settings.Language);
         settings.Theme = ThemeService.Normalize(settings.Theme);
+        settings.Launcher = LauncherRegistry.Normalize(settings.Launcher);
 
         settings.ConsoleMode = settings.ConsoleMode?.Trim() ?? string.Empty;
+        settings.PlaynitePath = settings.PlaynitePath?.Trim() ?? string.Empty;
+        settings.PlayniteExitBehavior = PlayniteExitModes.Normalize(settings.PlayniteExitBehavior);
 
         if (string.IsNullOrWhiteSpace(settings.DesktopMode))
         {

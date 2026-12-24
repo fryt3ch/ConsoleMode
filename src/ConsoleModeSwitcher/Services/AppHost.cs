@@ -36,8 +36,9 @@ public sealed class AppHost : IEngineStatusProvider
         ThemeService.Apply(_settings.Theme);
         AppLogger.Info($"UI language: {Localizer.Instance.Language}, theme: {_settings.Theme}.");
 
-        var disableBigPictureIntro = _settings.DisableBigPictureIntro;
-        _ = Task.Run(() => SteamIntroService.ApplyStartupState(disableBigPictureIntro));
+        var launcher = LauncherRegistry.Get(_settings.Launcher);
+        var startupSettings = _settings.Clone();
+        _ = Task.Run(() => launcher.ApplyStartupState(startupSettings));
 
         DisplayProfileStore.MigrateLegacyProfiles();
 
@@ -211,8 +212,19 @@ public sealed class AppHost : IEngineStatusProvider
             settings.MonitoringEnabled = _engine.CurrentState.MonitoringEnabled;
         }
 
+        var previousLauncher = _settings.Launcher;
+        var launcherChanged = !string.Equals(
+            LauncherRegistry.Normalize(previousLauncher),
+            LauncherRegistry.Normalize(settings.Launcher),
+            StringComparison.Ordinal);
+
         SettingsStore.Save(settings);
         _settings = settings;
+
+        if (launcherChanged)
+        {
+            ApplyLauncherStartupState(previousLauncher, settings);
+        }
 
         ThemeService.Apply(settings.Theme);
 
@@ -224,11 +236,45 @@ public sealed class AppHost : IEngineStatusProvider
 
         if (_engine is not null)
         {
-            await _engine.UpdateSettingsAsync(settings, settings.GameProfiles).ConfigureAwait(true);
+            if (launcherChanged)
+            {
+                await _engine.RestartAsync(settings, settings.GameProfiles).ConfigureAwait(true);
+            }
+            else
+            {
+                await _engine.UpdateSettingsAsync(settings, settings.GameProfiles).ConfigureAwait(true);
+            }
+
             _tray?.UpdateState(_engine.CurrentState);
         }
 
         AppLogger.Info("Settings applied.");
+    }
+
+    private static void ApplyLauncherStartupState(string previousLauncher, AppSettings settings)
+    {
+        var normalizedPrevious = LauncherRegistry.Normalize(previousLauncher);
+        var normalizedCurrent = LauncherRegistry.Normalize(settings.Launcher);
+
+        if (!string.Equals(normalizedPrevious, LauncherIds.Steam, StringComparison.Ordinal) &&
+            string.Equals(normalizedCurrent, LauncherIds.Steam, StringComparison.Ordinal))
+        {
+            var steamSettings = settings.Clone();
+            _ = Task.Run(() => LauncherRegistry.Get(LauncherIds.Steam).ApplyStartupState(steamSettings));
+            return;
+        }
+
+        if (string.Equals(normalizedPrevious, LauncherIds.Steam, StringComparison.Ordinal) &&
+            !string.Equals(normalizedCurrent, LauncherIds.Steam, StringComparison.Ordinal))
+        {
+            _ = Task.Run(() =>
+            {
+                if (SteamIntroService.TrySetEnabled(false, out var errorKey) && string.IsNullOrWhiteSpace(errorKey))
+                {
+                    AppLogger.Info("Restored the original Steam Big Picture intro after switching launcher.");
+                }
+            });
+        }
     }
 
     public Task<string?> SetSteamIntroAsync(bool enabled)

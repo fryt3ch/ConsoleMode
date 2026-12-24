@@ -4,6 +4,7 @@ public sealed class AppSettings
 {
     public string Language { get; set; } = "system";
     public string Theme { get; set; } = "system";
+    public string Launcher { get; set; } = "steam";
     public string ConsoleMode { get; set; } = string.Empty;
     public string DesktopMode { get; set; } = "Desktop";
 
@@ -17,6 +18,10 @@ public sealed class AppSettings
     public bool ApplyDesktopOnStart { get; set; }
     public bool DisableBigPictureIntro { get; set; }
     public bool HideSteamOnDesktopExit { get; set; }
+
+    public string PlaynitePath { get; set; } = string.Empty;
+    public bool RequirePlaynite { get; set; }
+    public string PlayniteExitBehavior { get; set; } = "close";
 
     public bool TVControl { get; set; }
     public string HAServer { get; set; } = "http://homeassistant.local:8123";

@@ -9,6 +9,7 @@ public static class AppPaths
         "ConsoleModeSwitcher");
 
     public static string ConfigPath => Path.Combine(Root, "config.json");
+    public static string PlayniteGamesCachePath => Path.Combine(Root, "playnite-games.json");
     public static string ProfilesDir => Path.Combine(Root, "profiles");
     public static string LogDirectory => Path.Combine(Root, "logs");
     public static string LogPath => Path.Combine(LogDirectory, "app.log");

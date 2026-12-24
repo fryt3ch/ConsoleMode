@@ -16,6 +16,7 @@ namespace ConsoleModeSwitcher.Services;
 [JsonSerializable(typeof(LegacyMonitorProfileFile))]
 [JsonSerializable(typeof(AudioEndpointRef))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
+[JsonSerializable(typeof(PlayniteGameCacheFile))]
 internal partial class AppJsonContext : JsonSerializerContext
 {
 }

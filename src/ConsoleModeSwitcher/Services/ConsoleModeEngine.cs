@@ -20,10 +20,11 @@ public sealed record EngineState(
 public sealed class ConsoleModeEngine : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<string, string> _appIdRules = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _launcherRules = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _processRules = new(StringComparer.OrdinalIgnoreCase);
 
     private AppSettings _settings;
+    private ILauncherProvider _launcher;
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
 
@@ -32,7 +33,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
     private string? _activeGameProfile;
     private string? _activeGameProfileName;
     private string? _activeGameKey;
-    private bool _bigPictureSeen;
+    private bool _frontendSeen;
     private bool _manualOverride;
     private bool _announcedController;
     private DateTime? _disconnectStart;
@@ -41,7 +42,6 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
     private int _winLastShown = -1;
     private DisplayProfileFile? _desktopProfileSnapshot;
     private bool _consoleProfileMissingWarned;
-    private CancellationTokenSource? _steamHideCts;
 
     private EngineState _state;
     private bool _disposed;
@@ -49,6 +49,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
     public ConsoleModeEngine(AppSettings settings, Dictionary<string, string> rules)
     {
         _settings = settings;
+        _launcher = LauncherRegistry.Get(settings.Launcher);
         _monitoringEnabled = settings.MonitoringEnabled;
         BuildRuleIndex(rules);
         _state = new EngineState(_monitoringEnabled, EngineMode.Desktop, null, null);
@@ -80,7 +81,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         }
 
         AppLogger.Info("Engine stopping.");
-        CancelSteamHide();
+        _launcher.CancelPending();
         _cts.Cancel();
 
         try
@@ -126,12 +127,13 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         await StopAsync().ConfigureAwait(false);
 
         _settings = settings;
+        _launcher = LauncherRegistry.Get(settings.Launcher);
         _monitoringEnabled = settings.MonitoringEnabled;
         _mode = EngineMode.Desktop;
         _activeGameProfile = null;
         _activeGameProfileName = null;
         _activeGameKey = null;
-        _bigPictureSeen = false;
+        _frontendSeen = false;
         _manualOverride = false;
         _announcedController = false;
         _disconnectStart = null;
@@ -139,7 +141,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         _winLastShown = -1;
         _desktopProfileSnapshot = null;
         _consoleProfileMissingWarned = false;
-        CancelSteamHide();
+        _launcher.CancelPending();
         AudioSwitchService.ClearPending();
         BuildRuleIndex(rules);
 
@@ -152,6 +154,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         try
         {
             _settings = settings;
+            _launcher = LauncherRegistry.Get(settings.Launcher);
             _monitoringEnabled = settings.MonitoringEnabled;
             _consoleProfileMissingWarned = false;
             BuildRuleIndex(rules);
@@ -239,7 +242,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
 
     private void BuildRuleIndex(Dictionary<string, string> rules)
     {
-        _appIdRules.Clear();
+        _launcherRules.Clear();
         _processRules.Clear();
 
         foreach (var pair in rules)
@@ -249,17 +252,14 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
                 continue;
             }
 
-            if (pair.Key.StartsWith("appid:", StringComparison.OrdinalIgnoreCase))
+            var key = pair.Key.Trim();
+            if (key.Contains(':'))
             {
-                var id = pair.Key["appid:".Length..].Trim();
-                if (id.Length > 0)
-                {
-                    _appIdRules[id] = pair.Value.Trim();
-                }
+                _launcherRules[key] = pair.Value.Trim();
             }
             else
             {
-                var name = pair.Key.Trim();
+                var name = key;
                 if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 {
                     name = name[..^4];
@@ -373,17 +373,17 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
             PublishState();
         }
 
-        if (_settings.RequireSteam && _mode == EngineMode.Console)
+        if (_launcher.RequiresFrontend(_settings) && _mode == EngineMode.Console)
         {
-            if (RuntimeChecks.IsSteamBigPictureRunning())
+            if (_launcher.IsConsoleFrontendRunning(_settings))
             {
-                _bigPictureSeen = true;
+                _frontendSeen = true;
             }
-            else if (_bigPictureSeen || !RuntimeChecks.IsSteamRunning())
+            else if (_frontendSeen || !_launcher.IsRunning(_settings))
             {
-                AppLogger.Info("Steam / Big Picture closed - switching to Desktop Mode.");
-                await EnterDesktopCoreAsync("steam closed", cancellationToken).ConfigureAwait(false);
-                _bigPictureSeen = false;
+                AppLogger.Info($"{_launcher.DisplayName} closed - switching to Desktop Mode.");
+                await EnterDesktopCoreAsync("launcher closed", cancellationToken).ConfigureAwait(false);
+                _frontendSeen = false;
                 _manualOverride = false;
                 PublishState();
             }
@@ -540,14 +540,11 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
 
     private (string Key, string Profile)? GetActiveGameTarget()
     {
-        var appId = SteamGameScanner.GetRunningAppId();
-        if (appId > 0)
+        var launcherKey = _launcher.GetRunningGameKey(_settings);
+        if (!string.IsNullOrWhiteSpace(launcherKey) &&
+            _launcherRules.TryGetValue(launcherKey, out var profile))
         {
-            var key = appId.ToString();
-            if (_appIdRules.TryGetValue(key, out var profile))
-            {
-                return ($"appid:{key}", profile);
-            }
+            return (launcherKey, profile);
         }
 
         foreach (var pair in _processRules)
@@ -577,8 +574,8 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
     private async Task<bool> EnterConsoleCoreAsync(string reason, CancellationToken cancellationToken)
     {
         AppLogger.Info($"Entering Console Mode ({reason}).");
-        CancelSteamHide();
-        _bigPictureSeen = false;
+        _launcher.CancelPending();
+        _frontendSeen = false;
         _activeGameProfile = null;
         _activeGameProfileName = null;
         _activeGameKey = null;
@@ -602,9 +599,9 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
             return false;
         }
 
-        if (_settings.RequireSteam && !RuntimeChecks.IsSteamRunning())
+        if (_launcher.RequiresFrontend(_settings) && !_launcher.IsRunning(_settings))
         {
-            AppLogger.Warn("Steam is not running - Console Mode blocked (RequireSteam).");
+            AppLogger.Warn($"{_launcher.DisplayName} is not running - Console Mode blocked (require {_launcher.DisplayName}).");
             return false;
         }
 
@@ -672,8 +669,8 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
 
         await DelayAsync(1000, cancellationToken).ConfigureAwait(false);
 
-        AppLogger.Info("Launching Steam Big Picture...");
-        SteamLauncher.OpenBigPicture();
+        AppLogger.Info($"Launching {_launcher.DisplayName}...");
+        _launcher.EnterConsoleMode(_settings);
 
         _mode = EngineMode.Console;
         PublishState();
@@ -687,26 +684,9 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         _activeGameProfile = null;
         _activeGameProfileName = null;
         _activeGameKey = null;
-        _bigPictureSeen = false;
+        _frontendSeen = false;
 
-        if (RuntimeChecks.IsSteamBigPictureRunning())
-        {
-            AppLogger.Info("Closing Steam Big Picture...");
-            SteamLauncher.CloseBigPicture();
-        }
-
-        if (_settings.HideSteamOnDesktopExit)
-        {
-            CancelSteamHide();
-            _steamHideCts = new CancellationTokenSource();
-            _ = SteamWindowService.HideMainWindowWhenReadyAsync(
-                TimeSpan.FromSeconds(6),
-                _steamHideCts.Token);
-        }
-        else
-        {
-            CancelSteamHide();
-        }
+        _launcher.ExitConsoleMode(_settings);
 
         if (_settings.TVControl)
         {
@@ -755,13 +735,6 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         _mode = EngineMode.Desktop;
         PublishState();
         AppLogger.Info("Desktop Mode enabled.");
-    }
-
-    private void CancelSteamHide()
-    {
-        _steamHideCts?.Cancel();
-        _steamHideCts?.Dispose();
-        _steamHideCts = null;
     }
 
     private static async Task DelayAsync(int milliseconds, CancellationToken cancellationToken)

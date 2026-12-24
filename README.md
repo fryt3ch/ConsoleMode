@@ -10,7 +10,7 @@
 <p align="center">
   <b>Switch to Console Mode by pressing the Xbox Guide button.</b><br/>
   A background tray application that detects your gamepad, waits for the Guide button,
-  applies the matching display profile and launches Steam Big Picture.<br/>
+  applies the matching display profile and launches Steam Big Picture or Playnite Fullscreen.<br/>
   Optionally controls your TV (power, HDMI input, home screen) through <b>Home Assistant</b>.
 </p>
 
@@ -27,7 +27,7 @@ The application runs in the system tray and polls controller presence in the bac
 | Event | Action |
 |-------|--------|
 | **Controller connected** | Waits for the Guide button (unless *Auto switch* is enabled) |
-| **Guide button pressed** | Turns on TV (if enabled), switches HDMI, loads the console profile, launches Steam Big Picture |
+| **Guide button pressed** | Turns on TV (if enabled), switches HDMI, loads the console profile, launches the selected launcher (Steam Big Picture or Playnite Fullscreen) |
 | **Controller disconnected + grace period** | Switches TV to home screen / off (optional), loads the desktop profile |
 | **Win key held** | Exits Console Mode and returns to the desktop |
 | **Console Mode active + mapped game launched** | Loads that game's monitor profile |
@@ -79,14 +79,20 @@ Hover over labels for short explanations — details live in tooltips to keep th
 <img width="1027" height="855" alt="Screenshot 2026-12-04 023413" src="https://github.com/user-attachments/assets/6a4df7df-2a24-4e14-90ac-b70a7c405792" />
 
 - **Interface** — language (System / Russian / English)
+- **Launcher** — choose **Steam** or **Playnite**; launcher-specific settings switch
+  automatically and future launchers can be added the same way
 - Grace period (seconds) and Win-key hold time
-- Auto switch on controller connect, Require Steam
+- Auto switch on controller connect
+- **Steam only**: Require Steam, Disable Steam Big Picture intro (replaces the Big
+  Picture startup video with a blank one; turning it off restores the original video.
+  Restart Steam to apply), Move Steam to tray when leaving Console Mode (hides the Steam
+  window after switching back to Desktop Mode; Steam keeps running in the notification area)
+- **Playnite only**: path to `Playnite.FullscreenApp.exe` (empty = auto-detect), Require
+  Playnite, exit behavior when leaving Console Mode (close Playnite / switch to Desktop
+  Mode / leave running). Playnite Fullscreen is launched automatically on entering
+  Console Mode.
 - **Apply desktop mode on start** — apply the saved Desktop profile at startup unless
   Console Mode starts automatically
-- **Disable Steam Big Picture intro** — replaces the Big Picture startup video with a
-  blank one; turning it off restores the original video. Restart Steam to apply.
-- **Move Steam to tray when leaving Console Mode** — hides the Steam window after
-  switching back to Desktop Mode. Steam keeps running in the notification area.
 - **Start with Windows** (autostart via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, launched with `--hidden`)
 
 The console display profile is assigned on the **Profiles** tab (see below). The desktop
@@ -109,12 +115,14 @@ The **Data folder** button (bottom-left) opens `%APPDATA%\ConsoleModeSwitcher` i
 <img width="1429" height="938" alt="Screenshot 2026-12-01 200430" src="https://github.com/user-attachments/assets/44be1503-9a85-4bef-ae45-92f10bfb26e5" />
 
 
-Per-game monitor profiles. While Console Mode is active, the app watches Steam's
-`RunningAppID` and, for non-Steam games, process names.
+Per-game monitor profiles. While Console Mode is active, the app watches the selected
+launcher's running game and, as a fallback, process names.
 
-- Pick a game from the **Steam game** dropdown (installed games and non-Steam shortcuts
-  are discovered automatically) — this creates an `appid:<id>` rule.
-- Or type a process name (e.g. `EldenRing.exe`) for games started outside Steam.
+- Pick a game from the launcher game dropdown — installed Steam games and shortcuts are
+  discovered from Steam (`appid:<id>` rules), installed Playnite games are read from
+  Playnite's library (`playnite:<id>` rules). Only installed Playnite games are shown.
+- Or type a process name (e.g. `EldenRing.exe`) for games started outside the launcher
+  (also works for Playnite games whose executable Playnite cannot detect automatically).
 - Choose the monitor profile and press **Add**. Remove rules with **Remove**.
 
 Rules are stored in `config.json` under `gameProfiles`:
@@ -122,17 +130,24 @@ Rules are stored in `config.json` under `gameProfiles`:
 ```json
 {
   "language": "system",
+  "launcher": "steam",
   "consoleMode": "TV_4K_120",
   "gameProfiles": {
     "appid:1091500": "1440p",
+    "playnite:909c8c1a-7b10-4823-8272-b00d69fb2fe7": "1440p",
     "EldenRing": "1440p"
   }
 }
 ```
 
-The Steam list refreshes automatically every second while the tab is open (incremental:
-only changed `appmanifest` files are re-read). Game profiles are only applied in Console
-Mode. Create the referenced display profile first (e.g. a `1440p` profile with the TV set
+The game list refreshes automatically every second while the tab is open (Steam manifests
+are cached incrementally; Playnite's `games.db` is re-read only when it changes). Game
+profiles are only applied in Console Mode.
+
+Playnite locks `games.db` while it is running, so the app keeps a persistent cache of
+installed games in `%APPDATA%\ConsoleModeSwitcher\playnite-games.json`. While Playnite is
+running the cached list is shown (hover the game list status for details) and refreshes
+automatically after Playnite closes. Create the referenced display profile first (e.g. a `1440p` profile with the TV set
 to 2560×1440).
 
 ### Profiles

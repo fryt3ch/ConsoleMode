@@ -28,7 +28,10 @@ public sealed partial class SettingsWindow : Window
     private readonly SemaphoreSlim _saveGate = new(1, 1);
 
     private AppSettings _working;
-    private List<SteamGame> _steamGames = new();
+    private List<LauncherGame> _launcherGames = new();
+    private string _gamesLauncherId = LauncherIds.Steam;
+    private LauncherScanStatus _gamesScanStatus = LauncherScanStatus.Live;
+    private DateTime? _gamesUpdatedUtc;
     private DispatcherTimer? _refreshTimer;
     private DispatcherTimer? _statusTimer;
     private DispatcherTimer? _statusFadeTimer;
@@ -36,6 +39,7 @@ public sealed partial class SettingsWindow : Window
     private bool _isClosed;
     private bool _initialized;
     private bool _suppressLanguageChange = true;
+    private bool _suppressLauncherChange = true;
     private bool _suppressAutoSave;
     private bool _refreshingGames;
     private bool _refreshingProfiles;
@@ -114,6 +118,10 @@ public sealed partial class SettingsWindow : Window
         AutostartCheck.Click += (_, _) => QueueAutoSave();
         HideSteamOnDesktopExitCheck.Click += (_, _) => QueueAutoSave();
         DisableBigPictureIntroCheck.Click += DisableBigPictureIntroCheck_Click;
+        RequirePlayniteCheck.Click += (_, _) => QueueAutoSave();
+        PlayniteExitCombo.SelectionChanged += (_, _) => QueueAutoSave();
+        PlaynitePathBox.LostFocus += (_, _) => QueueAutoSave();
+        BrowsePlayniteButton.Click += BrowsePlayniteButton_Click;
         TVAutoHomeCheck.Click += (_, _) => QueueAutoSave();
         TVAutoOffCheck.Click += (_, _) => QueueAutoSave();
 
@@ -289,6 +297,24 @@ public sealed partial class SettingsWindow : Window
         DisableBigPictureIntroCheck.IsChecked = _working.DisableBigPictureIntro;
         HideSteamOnDesktopExitCheck.IsChecked = _working.HideSteamOnDesktopExit;
 
+        PlaynitePathBox.Text = _working.PlaynitePath;
+        RequirePlayniteCheck.IsChecked = _working.RequirePlaynite;
+        PlayniteExitCombo.SelectedIndex = PlayniteExitModes.Normalize(_working.PlayniteExitBehavior) switch
+        {
+            PlayniteExitModes.Desktop => 1,
+            PlayniteExitModes.Leave => 2,
+            _ => 0,
+        };
+
+        _suppressLauncherChange = true;
+        LauncherCombo.SelectedIndex = string.Equals(
+            LauncherRegistry.Normalize(_working.Launcher),
+            LauncherIds.Playnite,
+            StringComparison.Ordinal)
+            ? 1
+            : 0;
+        _suppressLauncherChange = false;
+
         TVControlCheck.IsChecked = _working.TVControl;
         HAServerBox.Text = _working.HAServer;
         HATokenBox.Text = _working.HAToken;
@@ -309,6 +335,7 @@ public sealed partial class SettingsWindow : Window
         _suppressLanguageChange = false;
 
         UpdateTvEnabled();
+        UpdateLauncherUi();
         RebuildRulesList();
     }
 
@@ -379,6 +406,154 @@ public sealed partial class SettingsWindow : Window
         TVStartupBox.IsEnabled = enabled;
         TVAutoHomeCheck.IsEnabled = enabled;
         TVAutoOffCheck.IsEnabled = enabled;
+    }
+
+    private void UpdateLauncherUi()
+    {
+        var isPlaynite = string.Equals(
+            LauncherRegistry.Normalize(_working.Launcher),
+            LauncherIds.Playnite,
+            StringComparison.Ordinal);
+
+        SteamSettingsPanel.IsVisible = !isPlaynite;
+        PlayniteSettingsPanel.IsVisible = isPlaynite;
+
+        GamePickerLabel.Text = Localizer.Get(isPlaynite ? "PlayniteGameLabel" : "SteamGameLabel");
+        ToolTip.SetTip(GamePickerLabel, Localizer.Get(isPlaynite ? "PlayniteGameTooltip" : "SteamGameTooltip"));
+        ToolTip.SetTip(LauncherGameCombo, Localizer.Get("GamePickerTooltip"));
+        LauncherGameCombo.PlaceholderText = Localizer.Get(isPlaynite ? "PlayniteGamePlaceholder" : "SteamGamePlaceholder");
+    }
+
+    private void UpdateGamesStatus()
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        var isPlaynite = string.Equals(
+            LauncherRegistry.Normalize(_working.Launcher),
+            LauncherIds.Playnite,
+            StringComparison.Ordinal);
+
+        string text;
+        string? tooltip = null;
+
+        if (!_gamesLoaded)
+        {
+            text = Localizer.Get("GamesSearching");
+        }
+        else if (isPlaynite && _gamesScanStatus == LauncherScanStatus.Locked)
+        {
+            text = Localizer.Get("PlayniteGamesLockedStatus");
+            tooltip = Localizer.Get("PlayniteGamesLockedTooltip");
+        }
+        else if (isPlaynite && _gamesScanStatus == LauncherScanStatus.Cached)
+        {
+            text = _launcherGames.Count == 0
+                ? Localizer.Get("GamesNotFound")
+                : Localizer.Format("GamesFoundCached", _launcherGames.Count);
+            tooltip = Localizer.Format("PlayniteGamesCachedTooltip", FormatCacheTime(_gamesUpdatedUtc));
+        }
+        else if (isPlaynite && _gamesScanStatus == LauncherScanStatus.Unavailable)
+        {
+            text = Localizer.Get("GamesNotFound");
+            tooltip = Localizer.Get("PlayniteGamesUnavailableTooltip");
+        }
+        else
+        {
+            text = _launcherGames.Count == 0
+                ? Localizer.Get("GamesNotFound")
+                : Localizer.Format("GamesFound", _launcherGames.Count);
+        }
+
+        GamesStatusText.Text = text;
+        ApplyGamesStatusTooltip(tooltip);
+    }
+
+    private void ApplyGamesStatusTooltip(string? statusTooltip)
+    {
+        if (!string.IsNullOrWhiteSpace(statusTooltip))
+        {
+            ToolTip.SetTip(GamesStatusText, statusTooltip);
+            ToolTip.SetTip(LauncherGameCombo, statusTooltip);
+            return;
+        }
+
+        ToolTip.SetTip(GamesStatusText, null);
+        ToolTip.SetTip(LauncherGameCombo, Localizer.Get("GamePickerTooltip"));
+    }
+
+    private static string FormatCacheTime(DateTime? updatedUtc)
+    {
+        if (!updatedUtc.HasValue)
+        {
+            return "—";
+        }
+
+        return updatedUtc.Value.ToLocalTime().ToString("g", Localizer.Instance.Culture);
+    }
+
+    private void LauncherCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressLauncherChange || _isClosed)
+        {
+            return;
+        }
+
+        var launcher = LauncherCombo.SelectedIndex == 1 ? LauncherIds.Playnite : LauncherIds.Steam;
+        if (string.Equals(LauncherRegistry.Normalize(_working.Launcher), launcher, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _working.Launcher = launcher;
+        UpdateLauncherUi();
+        ResetGamesForLauncher();
+        QueueAutoSave();
+    }
+
+    private void ResetGamesForLauncher()
+    {
+        _gamesLoaded = false;
+        _gamesScanStatus = LauncherScanStatus.Live;
+        _gamesUpdatedUtc = null;
+        _launcherGames = new List<LauncherGame>();
+        _gamesLauncherId = LauncherRegistry.Normalize(_working.Launcher);
+        LauncherGameCombo.ItemsSource = _launcherGames;
+        LauncherGameCombo.SelectedItem = null;
+        UpdateGamesStatus();
+        RebuildRulesList();
+        _ = RefreshGamesAsync();
+    }
+
+    private async void BrowsePlayniteButton_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = Localizer.Get("BrowsePlayniteTitle"),
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("Playnite") { Patterns = new[] { "Playnite.FullscreenApp.exe", "*.exe" } },
+                },
+            });
+
+            var file = files.FirstOrDefault();
+            if (file is null)
+            {
+                return;
+            }
+
+            PlaynitePathBox.Text = file.Path.LocalPath;
+            QueueAutoSave();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Failed to pick the Playnite executable", ex);
+        }
     }
 
     private void RefreshTimer_Tick()
@@ -1304,50 +1479,66 @@ public sealed partial class SettingsWindow : Window
 
         try
         {
+            var launcherId = LauncherRegistry.Normalize(_working.Launcher);
+            var provider = LauncherRegistry.Get(launcherId);
+            var settingsSnapshot = _working.Clone();
+
             if (!_gamesLoaded)
             {
-                GamesStatusText.Text = Localizer.Get("GamesSearching");
+                UpdateGamesStatus();
             }
 
-            var games = await Task.Run(() => SteamGameScanner.ScanCached());
+            var result = await Task.Run(() => provider.ScanGames(settingsSnapshot));
             if (_isClosed)
             {
                 return;
             }
 
-            var changed = !_steamGames.SequenceEqual(games);
+            if (!string.Equals(launcherId, LauncherRegistry.Normalize(_working.Launcher), StringComparison.Ordinal))
+            {
+                return;
+            }
 
-            if (!SteamGameCombo.IsDropDownOpen)
+            var games = result.Games;
+            var changed = !string.Equals(_gamesLauncherId, launcherId, StringComparison.Ordinal) ||
+                !_launcherGames.SequenceEqual(games);
+
+            _gamesLoaded = true;
+            _gamesScanStatus = result.Status;
+            _gamesUpdatedUtc = result.UpdatedUtc;
+
+            if (!LauncherGameCombo.IsDropDownOpen)
             {
                 if (changed)
                 {
-                    var selected = SteamGameCombo.SelectedItem as SteamGame;
+                    var selected = LauncherGameCombo.SelectedItem as LauncherGame;
 
-                    _steamGames = games.ToList();
-                    SteamGameCombo.ItemsSource = _steamGames;
+                    _launcherGames = games.ToList();
+                    _gamesLauncherId = launcherId;
+                    LauncherGameCombo.ItemsSource = _launcherGames;
 
                     if (selected is not null)
                     {
-                        SteamGameCombo.SelectedItem = _steamGames
-                            .FirstOrDefault(game => game.AppId == selected.AppId);
+                        LauncherGameCombo.SelectedItem = _launcherGames
+                            .FirstOrDefault(game => string.Equals(game.Key, selected.Key, StringComparison.OrdinalIgnoreCase));
                     }
 
                     RebuildRulesList();
                 }
 
-                GamesStatusText.Text = _steamGames.Count == 0
-                    ? Localizer.Get("GamesNotFound")
-                    : Localizer.Format("GamesFound", _steamGames.Count);
+                UpdateGamesStatus();
             }
-
-            _gamesLoaded = true;
         }
         catch (Exception ex)
         {
-            AppLogger.Error("Failed to load Steam games", ex);
+            AppLogger.Error("Failed to load launcher games", ex);
             if (!_isClosed)
             {
+                _gamesLoaded = true;
+                _gamesScanStatus = LauncherScanStatus.Unavailable;
+                _gamesUpdatedUtc = null;
                 GamesStatusText.Text = Localizer.Get("GamesError");
+                ApplyGamesStatusTooltip(null);
             }
         }
         finally
@@ -1374,11 +1565,17 @@ public sealed partial class SettingsWindow : Window
 
     private string ResolveGameDisplay(string key)
     {
-        if (key.StartsWith("appid:", StringComparison.OrdinalIgnoreCase) &&
-            ulong.TryParse(key["appid:".Length..], out var appId))
+        foreach (var provider in LauncherRegistry.All)
         {
-            var game = _steamGames.FirstOrDefault(candidate => candidate.AppId == appId);
-            return game is null ? key : $"{game.Name} ({appId})";
+            if (provider.TryGetGameName(key, _working, out var name) && !string.IsNullOrWhiteSpace(name))
+            {
+                return name;
+            }
+        }
+
+        if (key.Contains(':'))
+        {
+            return key;
         }
 
         return Localizer.Format("ProcessSuffix", key);
@@ -1901,18 +2098,9 @@ public sealed partial class SettingsWindow : Window
         UpdateMonitoringStatus();
         UpdateModeStatus();
         UpdateGamepadStatus();
+        UpdateLauncherUi();
+        UpdateGamesStatus();
         RebuildRulesList();
-
-        if (_gamesLoaded)
-        {
-            GamesStatusText.Text = _steamGames.Count == 0
-                ? Localizer.Get("GamesNotFound")
-                : Localizer.Format("GamesFound", _steamGames.Count);
-        }
-        else
-        {
-            GamesStatusText.Text = Localizer.Get("GamesSearching");
-        }
 
         if (Tabs.SelectedItem == LogTab)
         {
@@ -1952,9 +2140,9 @@ public sealed partial class SettingsWindow : Window
 
             key = manual;
         }
-        else if (SteamGameCombo.SelectedItem is SteamGame game)
+        else if (LauncherGameCombo.SelectedItem is LauncherGame game)
         {
-            key = game.RuleKey;
+            key = game.Key;
         }
         else
         {
@@ -1973,7 +2161,7 @@ public sealed partial class SettingsWindow : Window
         RebuildRulesList();
 
         ManualProcessBox.Text = string.Empty;
-        SteamGameCombo.SelectedItem = null;
+        LauncherGameCombo.SelectedItem = null;
 
         if (await SaveGameRulesAsync(previous))
         {
@@ -2065,6 +2253,8 @@ public sealed partial class SettingsWindow : Window
         settings.ConsoleMode = DisplayProfileStore.ResolveId(consoleReference) ?? consoleReference;
         settings.DesktopMode = DisplayProfileStore.DesktopProfileId;
 
+        settings.Launcher = LauncherCombo.SelectedIndex == 1 ? LauncherIds.Playnite : LauncherIds.Steam;
+
         settings.GracePeriodSeconds = ToInt(GracePeriodBox.Value, _working.GracePeriodSeconds);
         settings.WinHoldSeconds = ToInt(WinHoldBox.Value, _working.WinHoldSeconds);
         settings.AutoSwitch = AutoSwitchCheck.IsChecked == true;
@@ -2072,6 +2262,15 @@ public sealed partial class SettingsWindow : Window
         settings.ApplyDesktopOnStart = ApplyDesktopOnStartCheck.IsChecked == true;
         settings.DisableBigPictureIntro = DisableBigPictureIntroCheck.IsChecked == true;
         settings.HideSteamOnDesktopExit = HideSteamOnDesktopExitCheck.IsChecked == true;
+
+        settings.PlaynitePath = PlaynitePathBox.Text?.Trim() ?? string.Empty;
+        settings.RequirePlaynite = RequirePlayniteCheck.IsChecked == true;
+        settings.PlayniteExitBehavior = PlayniteExitCombo.SelectedIndex switch
+        {
+            1 => PlayniteExitModes.Desktop,
+            2 => PlayniteExitModes.Leave,
+            _ => PlayniteExitModes.Close,
+        };
 
         settings.TVControl = TVControlCheck.IsChecked == true;
         settings.HAServer = HAServerBox.Text?.Trim() ?? string.Empty;

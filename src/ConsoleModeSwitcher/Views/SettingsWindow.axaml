@@ -231,6 +231,24 @@
                             </Border>
 
                             <Border Classes="card">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="{Binding [SectionLauncher], Source={x:Static loc:Localizer.Instance}}"
+                                               Classes="sectionTitle" />
+                                    <StackPanel Spacing="6">
+                                        <TextBlock Text="{Binding [LauncherLabel], Source={x:Static loc:Localizer.Instance}}"
+                                                   Classes="fieldLabel"
+                                                   ToolTip.Tip="{Binding [LauncherTooltip], Source={x:Static loc:Localizer.Instance}}" />
+                                        <ComboBox x:Name="LauncherCombo" Width="240" HorizontalAlignment="Left"
+                                                  ToolTip.Tip="{Binding [LauncherTooltip], Source={x:Static loc:Localizer.Instance}}"
+                                                  SelectionChanged="LauncherCombo_SelectionChanged">
+                                            <ComboBoxItem Content="{Binding [LauncherSteam], Source={x:Static loc:Localizer.Instance}}" />
+                                            <ComboBoxItem Content="{Binding [LauncherPlaynite], Source={x:Static loc:Localizer.Instance}}" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Classes="card">
                                 <StackPanel Spacing="14">
                                     <TextBlock Text="{Binding [SectionBehavior], Source={x:Static loc:Localizer.Instance}}"
                                                Classes="sectionTitle" />
@@ -258,18 +276,56 @@
                                         <CheckBox x:Name="AutoSwitchCheck"
                                                   Content="{Binding [AutoSwitchLabel], Source={x:Static loc:Localizer.Instance}}"
                                                   ToolTip.Tip="{Binding [AutoSwitchTooltip], Source={x:Static loc:Localizer.Instance}}" />
-                                        <CheckBox x:Name="RequireSteamCheck"
-                                                  Content="{Binding [RequireSteamLabel], Source={x:Static loc:Localizer.Instance}}"
-                                                  ToolTip.Tip="{Binding [RequireSteamTooltip], Source={x:Static loc:Localizer.Instance}}" />
+
+                                        <StackPanel x:Name="SteamSettingsPanel" Spacing="2">
+                                            <CheckBox x:Name="RequireSteamCheck"
+                                                      Content="{Binding [RequireSteamLabel], Source={x:Static loc:Localizer.Instance}}"
+                                                      ToolTip.Tip="{Binding [RequireSteamTooltip], Source={x:Static loc:Localizer.Instance}}" />
+                                            <CheckBox x:Name="DisableBigPictureIntroCheck"
+                                                      Content="{Binding [DisableBigPictureIntroLabel], Source={x:Static loc:Localizer.Instance}}"
+                                                      ToolTip.Tip="{Binding [DisableBigPictureIntroTooltip], Source={x:Static loc:Localizer.Instance}}" />
+                                            <CheckBox x:Name="HideSteamOnDesktopExitCheck"
+                                                      Content="{Binding [HideSteamOnDesktopExitLabel], Source={x:Static loc:Localizer.Instance}}"
+                                                      ToolTip.Tip="{Binding [HideSteamOnDesktopExitTooltip], Source={x:Static loc:Localizer.Instance}}" />
+                                        </StackPanel>
+
+                                        <StackPanel x:Name="PlayniteSettingsPanel" Spacing="10" IsVisible="False" Margin="0,6,0,6">
+                                            <StackPanel Spacing="6">
+                                                <TextBlock Text="{Binding [PlaynitePathLabel], Source={x:Static loc:Localizer.Instance}}"
+                                                           Classes="fieldLabel"
+                                                           ToolTip.Tip="{Binding [PlaynitePathTooltip], Source={x:Static loc:Localizer.Instance}}" />
+                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                    <TextBox x:Name="PlaynitePathBox"
+                                                             PlaceholderText="{Binding [PlaynitePathPlaceholder], Source={x:Static loc:Localizer.Instance}}"
+                                                             ToolTip.Tip="{Binding [PlaynitePathTooltip], Source={x:Static loc:Localizer.Instance}}" />
+                                                    <Button x:Name="BrowsePlayniteButton" Grid.Column="1"
+                                                            Content="{Binding [Browse], Source={x:Static loc:Localizer.Instance}}"
+                                                            ToolTip.Tip="{Binding [PlaynitePathTooltip], Source={x:Static loc:Localizer.Instance}}" />
+                                                </Grid>
+                                                <TextBlock Text="{Binding [PlaynitePathHint], Source={x:Static loc:Localizer.Instance}}"
+                                                           Classes="hint" />
+                                            </StackPanel>
+
+                                            <CheckBox x:Name="RequirePlayniteCheck"
+                                                      Content="{Binding [RequirePlayniteLabel], Source={x:Static loc:Localizer.Instance}}"
+                                                      ToolTip.Tip="{Binding [RequirePlayniteTooltip], Source={x:Static loc:Localizer.Instance}}" />
+
+                                            <StackPanel Spacing="6">
+                                                <TextBlock Text="{Binding [PlayniteExitLabel], Source={x:Static loc:Localizer.Instance}}"
+                                                           Classes="fieldLabel"
+                                                           ToolTip.Tip="{Binding [PlayniteExitTooltip], Source={x:Static loc:Localizer.Instance}}" />
+                                                <ComboBox x:Name="PlayniteExitCombo" Width="260" HorizontalAlignment="Left"
+                                                          ToolTip.Tip="{Binding [PlayniteExitTooltip], Source={x:Static loc:Localizer.Instance}}">
+                                                    <ComboBoxItem Content="{Binding [PlayniteExitClose], Source={x:Static loc:Localizer.Instance}}" />
+                                                    <ComboBoxItem Content="{Binding [PlayniteExitDesktop], Source={x:Static loc:Localizer.Instance}}" />
+                                                    <ComboBoxItem Content="{Binding [PlayniteExitLeave], Source={x:Static loc:Localizer.Instance}}" />
+                                                </ComboBox>
+                                            </StackPanel>
+                                        </StackPanel>
+
                                         <CheckBox x:Name="ApplyDesktopOnStartCheck"
                                                   Content="{Binding [ApplyDesktopOnStartLabel], Source={x:Static loc:Localizer.Instance}}"
                                                   ToolTip.Tip="{Binding [ApplyDesktopOnStartTooltip], Source={x:Static loc:Localizer.Instance}}" />
-                                        <CheckBox x:Name="DisableBigPictureIntroCheck"
-                                                  Content="{Binding [DisableBigPictureIntroLabel], Source={x:Static loc:Localizer.Instance}}"
-                                                  ToolTip.Tip="{Binding [DisableBigPictureIntroTooltip], Source={x:Static loc:Localizer.Instance}}" />
-                                        <CheckBox x:Name="HideSteamOnDesktopExitCheck"
-                                                  Content="{Binding [HideSteamOnDesktopExitLabel], Source={x:Static loc:Localizer.Instance}}"
-                                                  ToolTip.Tip="{Binding [HideSteamOnDesktopExitTooltip], Source={x:Static loc:Localizer.Instance}}" />
                                         <CheckBox x:Name="AutostartCheck"
                                                   Content="{Binding [AutostartLabel], Source={x:Static loc:Localizer.Instance}}"
                                                   ToolTip.Tip="{Binding [AutostartTooltip], Source={x:Static loc:Localizer.Instance}}" />
@@ -596,14 +652,15 @@
                                                Classes="sectionTitle" />
 
                                     <StackPanel Spacing="6">
-                                        <TextBlock Text="{Binding [SteamGameLabel], Source={x:Static loc:Localizer.Instance}}"
+                                        <TextBlock x:Name="GamePickerLabel"
+                                                   Text="{Binding [SteamGameLabel], Source={x:Static loc:Localizer.Instance}}"
                                                    Classes="fieldLabel"
                                                    ToolTip.Tip="{Binding [SteamGameTooltip], Source={x:Static loc:Localizer.Instance}}" />
-                                        <ComboBox x:Name="SteamGameCombo" HorizontalAlignment="Stretch"
-                                                  PlaceholderText="{Binding [SteamGamePlaceholder], Source={x:Static loc:Localizer.Instance}}"
-                                                  ToolTip.Tip="{Binding [SteamGameTooltip], Source={x:Static loc:Localizer.Instance}}">
+                                        <ComboBox x:Name="LauncherGameCombo" HorizontalAlignment="Stretch"
+                                                  PlaceholderText="{Binding [GamePickerPlaceholder], Source={x:Static loc:Localizer.Instance}}"
+                                                  ToolTip.Tip="{Binding [GamePickerTooltip], Source={x:Static loc:Localizer.Instance}}">
                                             <ComboBox.ItemTemplate>
-                                                <DataTemplate x:DataType="services:SteamGame">
+                                                <DataTemplate x:DataType="services:LauncherGame">
                                                     <TextBlock Text="{Binding DisplayName}" />
                                                 </DataTemplate>
                                             </ComboBox.ItemTemplate>

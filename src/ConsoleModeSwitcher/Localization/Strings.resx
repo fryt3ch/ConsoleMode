@@ -27,6 +27,24 @@
   <data name="LangRussian" xml:space="preserve"><value>Russian</value></data>
   <data name="LangEnglish" xml:space="preserve"><value>English</value></data>
 
+  <data name="SectionLauncher" xml:space="preserve"><value>Launcher</value></data>
+  <data name="LauncherLabel" xml:space="preserve"><value>Game launcher</value></data>
+  <data name="LauncherTooltip" xml:space="preserve"><value>Launcher used in Console Mode. Available settings depend on the selected launcher.</value></data>
+  <data name="LauncherSteam" xml:space="preserve"><value>Steam</value></data>
+  <data name="LauncherPlaynite" xml:space="preserve"><value>Playnite</value></data>
+  <data name="PlaynitePathLabel" xml:space="preserve"><value>Playnite executable</value></data>
+  <data name="PlaynitePathTooltip" xml:space="preserve"><value>Path to Playnite.FullscreenApp.exe. Leave empty to detect automatically.</value></data>
+  <data name="PlaynitePathPlaceholder" xml:space="preserve"><value>Auto-detect</value></data>
+  <data name="PlaynitePathHint" xml:space="preserve"><value>Empty = auto-detect. Select Playnite.FullscreenApp.exe.</value></data>
+  <data name="BrowsePlayniteTitle" xml:space="preserve"><value>Select Playnite.FullscreenApp.exe</value></data>
+  <data name="RequirePlayniteLabel" xml:space="preserve"><value>Require Playnite</value></data>
+  <data name="RequirePlayniteTooltip" xml:space="preserve"><value>Do not enter without Playnite; exit when Playnite closes.</value></data>
+  <data name="PlayniteExitLabel" xml:space="preserve"><value>On exit from Console Mode</value></data>
+  <data name="PlayniteExitTooltip" xml:space="preserve"><value>What to do with Playnite when leaving Console Mode.</value></data>
+  <data name="PlayniteExitClose" xml:space="preserve"><value>Close Playnite</value></data>
+  <data name="PlayniteExitDesktop" xml:space="preserve"><value>Switch to Desktop Mode</value></data>
+  <data name="PlayniteExitLeave" xml:space="preserve"><value>Leave running</value></data>
+
   <data name="SectionMonitorProfiles" xml:space="preserve"><value>Monitor profiles</value></data>
   <data name="ConsoleProfileLabel" xml:space="preserve"><value>Console mode profile</value></data>
   <data name="DesktopProfileLabel" xml:space="preserve"><value>Desktop mode profile</value></data>
@@ -74,7 +92,7 @@
 
   <data name="GamesTitle" xml:space="preserve"><value>Per-game profiles</value></data>
   <data name="GamesDescription" xml:space="preserve"><value>While Console Mode is active, the selected game uses its own monitor profile.</value></data>
-  <data name="GamesDescriptionTooltip" xml:space="preserve"><value>Rules match a Steam app id or a process name.</value></data>
+  <data name="GamesDescriptionTooltip" xml:space="preserve"><value>Rules match a launcher game or a process name.</value></data>
   <data name="RulesCount" xml:space="preserve"><value>Rules: {0}</value></data>
   <data name="NoRules" xml:space="preserve"><value>No rules yet</value></data>
   <data name="ColumnGame" xml:space="preserve"><value>Game</value></data>
@@ -84,17 +102,27 @@
   <data name="SteamGameLabel" xml:space="preserve"><value>Steam game</value></data>
   <data name="SteamGamePlaceholder" xml:space="preserve"><value>Choose an installed game…</value></data>
   <data name="SteamGameTooltip" xml:space="preserve"><value>Installed Steam games and shortcuts.</value></data>
-  <data name="ManualProcessLabel" xml:space="preserve"><value>Or process name (non-Steam)</value></data>
+  <data name="PlayniteGameLabel" xml:space="preserve"><value>Playnite game</value></data>
+  <data name="PlayniteGamePlaceholder" xml:space="preserve"><value>Choose an installed game…</value></data>
+  <data name="PlayniteGameTooltip" xml:space="preserve"><value>Installed Playnite games.</value></data>
+  <data name="GamePickerPlaceholder" xml:space="preserve"><value>Choose an installed game…</value></data>
+  <data name="GamePickerTooltip" xml:space="preserve"><value>Installed games from the selected launcher.</value></data>
+  <data name="ManualProcessLabel" xml:space="preserve"><value>Or process name</value></data>
   <data name="ManualProcessPlaceholder" xml:space="preserve"><value>e.g. EldenRing.exe</value></data>
   <data name="ManualProcessTooltip" xml:space="preserve"><value>Process name without .exe is also accepted.</value></data>
   <data name="RuleProfilePlaceholder" xml:space="preserve"><value>Monitor profile</value></data>
   <data name="AddButton" xml:space="preserve"><value>Add</value></data>
   <data name="GamesFound" xml:space="preserve"><value>Games found: {0}</value></data>
+  <data name="GamesFoundCached" xml:space="preserve"><value>Games found: {0} (cached)</value></data>
   <data name="GamesNotFound" xml:space="preserve"><value>No games found</value></data>
-  <data name="GamesSearching" xml:space="preserve"><value>Searching for Steam games…</value></data>
-  <data name="GamesError" xml:space="preserve"><value>Failed to load Steam games</value></data>
+  <data name="PlayniteGamesLockedStatus" xml:space="preserve"><value>Playnite is running — game list will appear after it closes</value></data>
+  <data name="PlayniteGamesLockedTooltip" xml:space="preserve"><value>Playnite locks its library database while running, so it cannot be read. Close Playnite and the list will update automatically within a few seconds.</value></data>
+  <data name="PlayniteGamesCachedTooltip" xml:space="preserve"><value>Playnite is running and locks its library database. Showing cached games from {0}. Close Playnite to refresh the list automatically.</value></data>
+  <data name="PlayniteGamesUnavailableTooltip" xml:space="preserve"><value>Playnite library was not found. Launch Playnite once or set the Playnite executable path in General settings.</value></data>
+  <data name="GamesSearching" xml:space="preserve"><value>Searching for games…</value></data>
+  <data name="GamesError" xml:space="preserve"><value>Failed to load games</value></data>
   <data name="AddRuleNeedProfile" xml:space="preserve"><value>Specify a monitor profile.</value></data>
-  <data name="AddRuleNeedGame" xml:space="preserve"><value>Choose a Steam game or enter a process name.</value></data>
+  <data name="AddRuleNeedGame" xml:space="preserve"><value>Choose a game or enter a process name.</value></data>
   <data name="AddRuleUnknownGame" xml:space="preserve"><value>Could not determine the game.</value></data>
   <data name="AddRuleAdded" xml:space="preserve"><value>Added: {0} → {1}</value></data>
   <data name="ProcessSuffix" xml:space="preserve"><value>{0} (process)</value></data>

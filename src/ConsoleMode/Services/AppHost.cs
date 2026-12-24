@@ -159,7 +159,7 @@ public sealed class AppHost : IEngineStatusProvider
 
             if (_settingsWindow.IsVisible && _settingsWindow.WindowState != WindowState.Minimized)
             {
-                _settingsWindow.Hide();
+                _settingsWindow.Close();
                 return;
             }
 
@@ -185,22 +185,13 @@ public sealed class AppHost : IEngineStatusProvider
 
         window.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow = window;
-        window.Show();
+        window.ShowFromHost();
         BringToFront(window);
     }
 
     private static void ShowSettingsWindow(SettingsWindow window)
     {
-        if (window.WindowState == WindowState.Minimized)
-        {
-            window.WindowState = WindowState.Normal;
-        }
-
-        if (!window.IsVisible)
-        {
-            window.Show();
-        }
-
+        window.ShowFromHost();
         BringToFront(window);
     }
 
@@ -367,6 +358,7 @@ public sealed class AppHost : IEngineStatusProvider
         }
 
         DisplayProfileStore.UnlockDesktopProfile();
+        _settingsWindow?.CloseForShutdown();
         _tray?.Dispose();
         _desktop.Shutdown();
     }

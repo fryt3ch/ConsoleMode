@@ -37,6 +37,10 @@ public sealed partial class SettingsWindow : Window
     private DispatcherTimer? _statusFadeTimer;
     private DispatcherTimer? _logFlushTimer;
     private bool _isClosed;
+    private bool _allowClose;
+    private bool _closedCleanupDone;
+    private bool _sessionActive;
+    private CancellationTokenSource? _sessionCts;
     private bool _initialized;
     private bool _suppressLanguageChange = true;
     private bool _suppressLauncherChange = true;
@@ -110,7 +114,7 @@ public sealed partial class SettingsWindow : Window
             WindowTransparencyLevel.Blur,
         };
 
-        Opened += OnOpened;
+        Closing += OnClosing;
         Closed += OnClosed;
 
         TVControlCheck.Click += (_, _) =>
@@ -148,6 +152,11 @@ public sealed partial class SettingsWindow : Window
 
         PropertyChanged += OnWindowPropertyChanged;
 
+        if (Application.Current is not null)
+        {
+            Application.Current.ActualThemeVariantChanged += OnActualThemeVariantChanged;
+        }
+
         LoadSettings();
         _suppressLanguageChange = false;
         _initialized = true;
@@ -162,74 +171,114 @@ public sealed partial class SettingsWindow : Window
         UpdateGamepadStatus();
     }
 
-    private void OnOpened(object? sender, EventArgs e)
+    public void ShowFromHost()
     {
-        _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _refreshTimer.Tick += (_, _) => RefreshTimer_Tick();
-        _refreshTimer.Start();
-
-        if (Application.Current is not null)
+        if (WindowState == WindowState.Minimized)
         {
-            Application.Current.ActualThemeVariantChanged += OnActualThemeVariantChanged;
+            WindowState = WindowState.Normal;
         }
 
-        UpdateWindowBackground();
-        ApplyWindowChrome();
-        UpdateNavSelection();
-        UpdateHeaderSubtitle();
+        if (!IsVisible)
+        {
+            Show();
+        }
 
-        Dispatcher.UIThread.Post(
-            () => _ = InitializeDeferredAsync(),
-            DispatcherPriority.Background);
+        StartSession();
     }
 
-    private async Task InitializeDeferredAsync()
+    public void CloseForShutdown()
     {
-        if (_isClosed)
+        _allowClose = true;
+        EndSession();
+
+        if (IsVisible)
+        {
+            Close();
+        }
+        else
+        {
+            _isClosed = true;
+            CleanupClosed();
+        }
+    }
+
+    private void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_allowClose || _closedCleanupDone)
         {
             return;
         }
 
-        try
-        {
-            SubscribeLog();
-            _logFlushTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-            _logFlushTimer.Tick += (_, _) => FlushLogBuffer();
-            _logFlushTimer.Start();
-
-            var previousSuppressAutoSave = _suppressAutoSave;
-            _suppressAutoSave = true;
-            try
-            {
-                var autostart = await Task.Run(AutostartService.IsEnabled).ConfigureAwait(true);
-                if (_isClosed)
-                {
-                    return;
-                }
-
-                AutostartCheck.IsChecked = autostart;
-            }
-            finally
-            {
-                _suppressAutoSave = previousSuppressAutoSave;
-            }
-
-            _ = RefreshProfilesAsync();
-            _ = RefreshProfileListAsync();
-            _ = RebuildRulesListAsync();
-            _ = RefreshGamesAsync();
-            _ = RefreshMonitorsAsync();
-            _ = RefreshAudioDevicesAsync();
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error("Failed to initialize settings window", ex);
-        }
+        e.Cancel = true;
+        EndSession();
+        Hide();
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
         _isClosed = true;
+        CleanupClosed();
+    }
+
+    private void CleanupClosed()
+    {
+        if (_closedCleanupDone)
+        {
+            return;
+        }
+
+        _closedCleanupDone = true;
+        EndSession();
+
+        PropertyChanged -= OnWindowPropertyChanged;
+        _engineStatus.StateChanged -= OnEngineStatusChanged;
+
+        if (Application.Current is not null)
+        {
+            Application.Current.ActualThemeVariantChanged -= OnActualThemeVariantChanged;
+        }
+    }
+
+    private void StartSession()
+    {
+        if (_isClosed || _sessionActive)
+        {
+            return;
+        }
+
+        _sessionActive = true;
+        _sessionCts?.Dispose();
+        _sessionCts = new CancellationTokenSource();
+
+        _refreshTimer?.Stop();
+        _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _refreshTimer.Tick += (_, _) => RefreshTimer_Tick();
+        _refreshTimer.Start();
+
+        UpdateWindowBackground();
+        ApplyWindowChrome();
+        UpdateNavSelection();
+        UpdateHeaderSubtitle();
+        UpdateThemeIcon();
+        UpdateMaximizeIcon();
+        UpdateMonitoringStatus();
+        UpdateModeStatus();
+        UpdateGamepadStatus();
+        SchedulePlayniteDetection();
+
+        var token = _sessionCts.Token;
+        Dispatcher.UIThread.Post(
+            () => _ = InitializeDeferredAsync(token),
+            DispatcherPriority.Background);
+    }
+
+    private void EndSession()
+    {
+        _sessionActive = false;
+
+        _sessionCts?.Cancel();
+        _sessionCts?.Dispose();
+        _sessionCts = null;
 
         _playniteDetectionCts?.Cancel();
         _playniteDetectionCts?.Dispose();
@@ -247,18 +296,64 @@ public sealed partial class SettingsWindow : Window
         _statusFadeTimer?.Stop();
         _statusFadeTimer = null;
 
-        PropertyChanged -= OnWindowPropertyChanged;
-        _engineStatus.StateChanged -= OnEngineStatusChanged;
-
-        if (Application.Current is not null)
-        {
-            Application.Current.ActualThemeVariantChanged -= OnActualThemeVariantChanged;
-        }
-
         if (_logSubscribed)
         {
             AppLogger.LineWritten -= OnLogLine;
             _logSubscribed = false;
+        }
+
+        while (_logQueue.TryDequeue(out _))
+        {
+        }
+
+        ClearStatus();
+    }
+
+    private async Task InitializeDeferredAsync(CancellationToken token)
+    {
+        if (_isClosed || token.IsCancellationRequested)
+        {
+            return;
+        }
+
+        try
+        {
+            SubscribeLog();
+            _logFlushTimer?.Stop();
+            _logFlushTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            _logFlushTimer.Tick += (_, _) => FlushLogBuffer();
+            _logFlushTimer.Start();
+
+            try
+            {
+                var autostart = await Task.Run(AutostartService.IsEnabled, token).ConfigureAwait(true);
+                if (_isClosed || token.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                AutostartCheck.IsChecked = autostart;
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (_isClosed || token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _ = RefreshProfilesAsync();
+            _ = RefreshProfileListAsync();
+            _ = RebuildRulesListAsync();
+            _ = RefreshGamesAsync();
+            _ = RefreshMonitorsAsync();
+            _ = RefreshAudioDevicesAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Failed to initialize settings window", ex);
         }
     }
 
@@ -272,6 +367,10 @@ public sealed partial class SettingsWindow : Window
         AppLogger.LineWritten += OnLogLine;
         _logSubscribed = true;
 
+        while (_logQueue.TryDequeue(out _))
+        {
+        }
+
         _logLines.Clear();
         _logLines.AddRange(AppLogger.GetRecentLines(500));
         UpdateLogView(scrollToEnd: true);
@@ -284,7 +383,7 @@ public sealed partial class SettingsWindow : Window
 
     private void FlushLogBuffer()
     {
-        if (_isClosed)
+        if (_isClosed || !_sessionActive)
         {
             return;
         }
@@ -474,7 +573,7 @@ public sealed partial class SettingsWindow : Window
 
     private void SchedulePlayniteDetection(bool debounce = true)
     {
-        if (_isClosed)
+        if (_isClosed || !_sessionActive)
         {
             return;
         }
@@ -711,7 +810,7 @@ public sealed partial class SettingsWindow : Window
 
     private void RefreshTimer_Tick()
     {
-        if (_isClosed)
+        if (_isClosed || !_sessionActive)
         {
             return;
         }
@@ -2358,7 +2457,7 @@ public sealed partial class SettingsWindow : Window
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (!_isClosed)
+            if (!_isClosed && _sessionActive)
             {
                 UpdateMonitoringStatus();
                 UpdateModeStatus();

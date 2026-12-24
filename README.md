@@ -53,19 +53,23 @@ Display profiles are managed by the app itself — no extra tools are required.
 
 Autostart uses `--hidden`.
 
-## Tray menu
+## Tray icon
 <img width="283" height="200" alt="Screenshot 2026-12-01 200451" src="https://github.com/user-attachments/assets/ea3abaa4-4753-4dfe-9e57-86a739f3999c" />
 
-Right-click the tray icon:
+The tray icon shows the monitoring state with a badge: green — monitoring is on,
+red — monitoring is off.
 
-1. **Status: On / Off** — enables or disables the automatic switching logic.
-   Turning it off while in Console Mode restores the desktop profile first.
-2. **Switch to Console Mode / Desktop Mode** — manually switch to the other mode
-   (the label reflects the current mode).
-3. **Settings** — open the settings window.
-4. **Exit** — stop the app (restores the desktop profile if needed).
+- **Left click** — show or hide the Settings window.
+- **Double click** — enable or disable monitoring.
+- **Right click** — open the menu:
+  1. **Status: On / Off** — enables or disables the automatic switching logic.
+     Turning it off while in Console Mode restores the desktop profile first.
+  2. **Switch to Console Mode / Desktop Mode** — manually switch to the other mode
+     (the label reflects the current mode).
+  3. **Settings** — open the settings window.
+  4. **Exit** — stop the app (restores the desktop profile if needed).
 
-Left-click the tray icon to open settings. The tooltip shows the current state.
+The tooltip shows the current state and click hints.
 
 ## Settings
 
@@ -76,21 +80,23 @@ Changing the language applies immediately and is saved automatically.
 Hover over labels for short explanations — details live in tooltips to keep the form compact.
 
 ### General
-<img width="1027" height="855" alt="Screenshot 2026-12-04 023413" src="https://github.com/user-attachments/assets/6a4df7df-2a24-4e14-90ac-b70a7c405792" />
 
 - **Interface** — language (System / Russian / English)
 - **Launcher** — choose **Steam** or **Playnite**; launcher-specific settings switch
-  automatically and future launchers can be added the same way
+  automatically
 - Grace period (seconds) and Win-key hold time
 - Auto switch on controller connect
 - **Steam only**: Require Steam, Disable Steam Big Picture intro (replaces the Big
   Picture startup video with a blank one; turning it off restores the original video.
-  Restart Steam to apply), Move Steam to tray when leaving Console Mode (hides the Steam
-  window after switching back to Desktop Mode; Steam keeps running in the notification area)
-- **Playnite only**: path to `Playnite.FullscreenApp.exe` (empty = auto-detect), Require
-  Playnite, exit behavior when leaving Console Mode (close Playnite / switch to Desktop
-  Mode / leave running). Playnite Fullscreen is launched automatically on entering
-  Console Mode.
+  Restart Steam to apply; a restart notice is shown if Steam is running. The setting
+  stays applied even when another launcher is selected), Move Steam to tray when leaving
+  Console Mode (hides the Steam window after switching back to Desktop Mode; Steam keeps
+  running in the notification area)
+- **Playnite only**: path to `Playnite.FullscreenApp.exe` with a detection badge
+  (empty = auto-detect; shows whether Playnite was found automatically or via the
+  manual path), Require Playnite, exit behavior when leaving Console Mode (close
+  Playnite / switch to Desktop Mode / leave running). Playnite Fullscreen is launched
+  automatically on entering Console Mode.
 - **Apply desktop mode on start** — apply the saved Desktop profile at startup unless
   Console Mode starts automatically
 - **Start with Windows** (autostart via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, launched with `--hidden`)
@@ -147,8 +153,9 @@ profiles are only applied in Console Mode.
 Playnite locks `games.db` while it is running, so the app keeps a persistent cache of
 installed games in `%APPDATA%\ConsoleModeSwitcher\playnite-games.json`. While Playnite is
 running the cached list is shown (hover the game list status for details) and refreshes
-automatically after Playnite closes. Create the referenced display profile first (e.g. a `1440p` profile with the TV set
-to 2560×1440).
+automatically after Playnite closes. Playnite Fullscreen startup and close transitions
+use a grace period so the app does not leave Console Mode prematurely. Create the
+referenced display profile first (e.g. a `1440p` profile with the TV set to 2560×1440).
 
 ### Profiles
 <img width="1151" height="883" alt="Screenshot 2026-12-04 021657" src="https://github.com/user-attachments/assets/48e13667-64a3-46b9-8ce3-629709c92ab3" />
@@ -165,9 +172,12 @@ displays that are not enabled in the profile are turned off when it is applied.
 - **Resolution / Refresh rate** — configured per selected display.
 - **HDR** — per display, only available when that display supports HDR.
 - **Audio** — audio output to switch to when the profile is applied, or **Do not change**.
-  The **blacklist** lists devices that block the switch: if the current default output is
-  one of them, the switch is skipped and happens later, as soon as that device disconnects
-  (checked while Console Mode is active).
+  The **blacklist** lists devices that postpone the switch while they are active. If the
+  current output is one of them, or Windows automatically switches to a newly connected
+  device (such as a TV) while a blacklisted device is still active, the app keeps the
+  blacklisted device selected. A manual switch to another output is respected and
+  resumes normal switching; the deferred switch happens once the blacklisted device
+  disconnects (checked while Console Mode is active).
 - **Save** — create a new profile or update the selected one.
 - **New** — start from the current Windows layout.
 - **Duplicate** — copy the selected profile into the editor under a new name; press
@@ -178,7 +188,9 @@ displays that are not enabled in the profile are turned off when it is applied.
   another profile is assigned.
 - **Delete** — remove a profile. Profiles used by Console or a game rule cannot be
   deleted until they are reassigned.
-- **Apply** — apply the profile immediately.
+- **Apply** — preview the profile temporarily for 10 seconds. A confirmation dialog with
+  a countdown lets you keep the changes or revert; on timeout, cancel or close, the
+  previous display layout and audio output are restored automatically.
 - Profiles are marked with **Console** and **In use** badges so you can see their roles
   at a glance.
 
@@ -208,6 +220,7 @@ Green status messages disappear after 3 seconds; errors stay until the next acti
 | `%APPDATA%\ConsoleModeSwitcher\config.json` | Application settings and per-game rules |
 | `%APPDATA%\ConsoleModeSwitcher\profiles\*.json` | Display profiles |
 | `%APPDATA%\ConsoleModeSwitcher\profiles\Desktop.json` | Automatically maintained desktop profile |
+| `%APPDATA%\ConsoleModeSwitcher\playnite-games.json` | Cached Playnite game library |
 | `%APPDATA%\ConsoleModeSwitcher\logs\app.log` | Log file |
 
 ## Creating display profiles
@@ -269,7 +282,8 @@ example:
 
 Audio is set for the **Console**, **Multimedia** and **Communications** roles. When leaving
 Console Mode the previous default output is restored, but only if the profile actually
-changed it (so a "Do not change" profile never overrides a manual selection).
+changed it (so a "Do not change" profile never overrides a manual selection). Cancelling a
+temporary **Apply** preview also restores the previous audio output.
 
 DPI scaling and SDR white level are not part of the profile: Windows has no reliable
 public API to restore per-monitor scaling programmatically.

@@ -291,9 +291,28 @@
 
                                         <StackPanel x:Name="PlayniteSettingsPanel" Spacing="10" IsVisible="False" Margin="0,6,0,6">
                                             <StackPanel Spacing="6">
-                                                <TextBlock Text="{Binding [PlaynitePathLabel], Source={x:Static loc:Localizer.Instance}}"
-                                                           Classes="fieldLabel"
-                                                           ToolTip.Tip="{Binding [PlaynitePathTooltip], Source={x:Static loc:Localizer.Instance}}" />
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                                    <TextBlock Text="{Binding [PlaynitePathLabel], Source={x:Static loc:Localizer.Instance}}"
+                                                               Classes="fieldLabel"
+                                                               VerticalAlignment="Center"
+                                                               ToolTip.Tip="{Binding [PlaynitePathTooltip], Source={x:Static loc:Localizer.Instance}}" />
+                                                    <Border x:Name="PlayniteDetectionBadge"
+                                                            Grid.Column="1"
+                                                            Classes="statusBadge inactive"
+                                                            HorizontalAlignment="Left"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip.Tip="{Binding [PlaynitePathTooltip], Source={x:Static loc:Localizer.Instance}}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <Ellipse x:Name="PlayniteDetectionDot"
+                                                                     Width="8" Height="8"
+                                                                     VerticalAlignment="Center" />
+                                                            <TextBlock x:Name="PlayniteDetectionText"
+                                                                       FontSize="11"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       MaxWidth="420" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </Grid>
                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                     <TextBox x:Name="PlaynitePathBox"
                                                              PlaceholderText="{Binding [PlaynitePathPlaceholder], Source={x:Static loc:Localizer.Instance}}"
@@ -302,8 +321,6 @@
                                                             Content="{Binding [Browse], Source={x:Static loc:Localizer.Instance}}"
                                                             ToolTip.Tip="{Binding [PlaynitePathTooltip], Source={x:Static loc:Localizer.Instance}}" />
                                                 </Grid>
-                                                <TextBlock Text="{Binding [PlaynitePathHint], Source={x:Static loc:Localizer.Instance}}"
-                                                           Classes="hint" />
                                             </StackPanel>
 
                                             <CheckBox x:Name="RequirePlayniteCheck"

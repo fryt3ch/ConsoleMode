@@ -9,12 +9,16 @@ public static class PlayniteLocator
 
     public static string? GetFullscreenExe(AppSettings settings)
     {
-        var configured = ResolveExe(settings.PlaynitePath, FullscreenExeName);
-        if (configured is not null)
-        {
-            return configured;
-        }
+        return GetConfiguredFullscreenExe(settings.PlaynitePath) ?? GetAutoDetectedFullscreenExe();
+    }
 
+    public static string? GetConfiguredFullscreenExe(string? configuredPath)
+    {
+        return ResolveExe(configuredPath, FullscreenExeName);
+    }
+
+    public static string? GetAutoDetectedFullscreenExe()
+    {
         foreach (var directory in GetCandidateDirectories())
         {
             var exe = CombineExisting(directory, FullscreenExeName);

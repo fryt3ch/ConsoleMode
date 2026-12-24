@@ -35,7 +35,16 @@
   <data name="PlaynitePathLabel" xml:space="preserve"><value>Playnite executable</value></data>
   <data name="PlaynitePathTooltip" xml:space="preserve"><value>Path to Playnite.FullscreenApp.exe. Leave empty to detect automatically.</value></data>
   <data name="PlaynitePathPlaceholder" xml:space="preserve"><value>Auto-detect</value></data>
-  <data name="PlaynitePathHint" xml:space="preserve"><value>Empty = auto-detect. Select Playnite.FullscreenApp.exe.</value></data>
+  <data name="PlayniteAutoDetected" xml:space="preserve"><value>Detected automatically: {0}</value></data>
+  <data name="PlayniteAutoDetectedTooltip" xml:space="preserve"><value>Playnite was found automatically at: {0}. You can leave the field empty.</value></data>
+  <data name="PlayniteAutoNotFound" xml:space="preserve"><value>Not detected automatically — select Playnite.FullscreenApp.exe manually</value></data>
+  <data name="PlayniteAutoNotFoundTooltip" xml:space="preserve"><value>Playnite was not found in standard locations. Select Playnite.FullscreenApp.exe manually.</value></data>
+  <data name="PlayniteManualFound" xml:space="preserve"><value>Detected: {0}</value></data>
+  <data name="PlayniteManualFoundTooltip" xml:space="preserve"><value>Playnite executable found at: {0}.</value></data>
+  <data name="PlayniteManualNotFound" xml:space="preserve"><value>Playnite not found at the specified path</value></data>
+  <data name="PlayniteManualNotFoundTooltip" xml:space="preserve"><value>The selected file does not exist. Choose Playnite.FullscreenApp.exe.</value></data>
+  <data name="PlayniteManualFallback" xml:space="preserve"><value>Specified path not found — using auto-detected: {0}</value></data>
+  <data name="PlayniteManualFallbackTooltip" xml:space="preserve"><value>The specified path is invalid. Playnite will use the automatically detected path: {0}.</value></data>
   <data name="BrowsePlayniteTitle" xml:space="preserve"><value>Select Playnite.FullscreenApp.exe</value></data>
   <data name="RequirePlayniteLabel" xml:space="preserve"><value>Require Playnite</value></data>
   <data name="RequirePlayniteTooltip" xml:space="preserve"><value>Do not enter without Playnite; exit when Playnite closes.</value></data>

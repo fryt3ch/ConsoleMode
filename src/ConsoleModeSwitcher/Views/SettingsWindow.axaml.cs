@@ -121,6 +121,7 @@ public sealed partial class SettingsWindow : Window
         RequirePlayniteCheck.Click += (_, _) => QueueAutoSave();
         PlayniteExitCombo.SelectionChanged += (_, _) => QueueAutoSave();
         PlaynitePathBox.LostFocus += (_, _) => QueueAutoSave();
+        PlaynitePathBox.TextChanged += (_, _) => UpdatePlayniteDetection();
         BrowsePlayniteButton.Click += BrowsePlayniteButton_Click;
         TVAutoHomeCheck.Click += (_, _) => QueueAutoSave();
         TVAutoOffCheck.Click += (_, _) => QueueAutoSave();
@@ -422,6 +423,73 @@ public sealed partial class SettingsWindow : Window
         ToolTip.SetTip(GamePickerLabel, Localizer.Get(isPlaynite ? "PlayniteGameTooltip" : "SteamGameTooltip"));
         ToolTip.SetTip(LauncherGameCombo, Localizer.Get("GamePickerTooltip"));
         LauncherGameCombo.PlaceholderText = Localizer.Get(isPlaynite ? "PlayniteGamePlaceholder" : "SteamGamePlaceholder");
+
+        UpdatePlayniteDetection();
+    }
+
+    private void UpdatePlayniteDetection()
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        try
+        {
+            var manual = PlaynitePathBox.Text?.Trim() ?? string.Empty;
+            var manualExe = string.IsNullOrWhiteSpace(manual)
+                ? null
+                : PlayniteLocator.GetConfiguredFullscreenExe(manual);
+            var autoExe = PlayniteLocator.GetAutoDetectedFullscreenExe();
+
+            bool found;
+            string text;
+            string tooltip;
+
+            if (!string.IsNullOrWhiteSpace(manual))
+            {
+                if (manualExe is not null)
+                {
+                    found = true;
+                    text = Localizer.Format("PlayniteManualFound", manualExe);
+                    tooltip = Localizer.Format("PlayniteManualFoundTooltip", manualExe);
+                }
+                else if (autoExe is not null)
+                {
+                    found = false;
+                    text = Localizer.Format("PlayniteManualFallback", autoExe);
+                    tooltip = Localizer.Format("PlayniteManualFallbackTooltip", autoExe);
+                }
+                else
+                {
+                    found = false;
+                    text = Localizer.Get("PlayniteManualNotFound");
+                    tooltip = Localizer.Get("PlayniteManualNotFoundTooltip");
+                }
+            }
+            else if (autoExe is not null)
+            {
+                found = true;
+                text = Localizer.Format("PlayniteAutoDetected", autoExe);
+                tooltip = Localizer.Format("PlayniteAutoDetectedTooltip", autoExe);
+            }
+            else
+            {
+                found = false;
+                text = Localizer.Get("PlayniteAutoNotFound");
+                tooltip = Localizer.Get("PlayniteAutoNotFoundTooltip");
+            }
+
+            PlayniteDetectionBadge.Classes.Set("active", found);
+            PlayniteDetectionBadge.Classes.Set("inactive", !found);
+            PlayniteDetectionText.Text = text;
+            ToolTip.SetTip(PlayniteDetectionBadge, tooltip);
+            ToolTip.SetTip(PlayniteDetectionText, tooltip);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Failed to update the Playnite detection indicator", ex);
+        }
     }
 
     private void UpdateGamesStatus()
@@ -568,6 +636,11 @@ public sealed partial class SettingsWindow : Window
         if (Tabs.SelectedItem == GeneralTab)
         {
             RefreshProfiles();
+
+            if (string.Equals(LauncherRegistry.Normalize(_working.Launcher), LauncherIds.Playnite, StringComparison.Ordinal))
+            {
+                UpdatePlayniteDetection();
+            }
         }
         else if (Tabs.SelectedItem == GamesTab)
         {

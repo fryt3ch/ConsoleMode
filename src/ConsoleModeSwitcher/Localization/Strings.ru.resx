@@ -35,7 +35,16 @@
   <data name="PlaynitePathLabel" xml:space="preserve"><value>Исполняемый файл Playnite</value></data>
   <data name="PlaynitePathTooltip" xml:space="preserve"><value>Путь к Playnite.FullscreenApp.exe. Оставьте пустым для автоопределения.</value></data>
   <data name="PlaynitePathPlaceholder" xml:space="preserve"><value>Автоопределение</value></data>
-  <data name="PlaynitePathHint" xml:space="preserve"><value>Пусто = автоопределение. Выберите Playnite.FullscreenApp.exe.</value></data>
+  <data name="PlayniteAutoDetected" xml:space="preserve"><value>Обнаружен автоматически: {0}</value></data>
+  <data name="PlayniteAutoDetectedTooltip" xml:space="preserve"><value>Playnite найден автоматически: {0}. Поле можно оставить пустым.</value></data>
+  <data name="PlayniteAutoNotFound" xml:space="preserve"><value>Не обнаружен автоматически — выберите Playnite.FullscreenApp.exe вручную</value></data>
+  <data name="PlayniteAutoNotFoundTooltip" xml:space="preserve"><value>Playnite не найден в стандартных местах. Выберите Playnite.FullscreenApp.exe вручную.</value></data>
+  <data name="PlayniteManualFound" xml:space="preserve"><value>Обнаружен: {0}</value></data>
+  <data name="PlayniteManualFoundTooltip" xml:space="preserve"><value>Исполняемый файл Playnite найден: {0}.</value></data>
+  <data name="PlayniteManualNotFound" xml:space="preserve"><value>Playnite не найден по указанному пути</value></data>
+  <data name="PlayniteManualNotFoundTooltip" xml:space="preserve"><value>Выбранный файл не существует. Выберите Playnite.FullscreenApp.exe.</value></data>
+  <data name="PlayniteManualFallback" xml:space="preserve"><value>Указанный путь не найден — используется автообнаружение: {0}</value></data>
+  <data name="PlayniteManualFallbackTooltip" xml:space="preserve"><value>Указанный путь недействителен. Будет использован автоматически найденный Playnite: {0}.</value></data>
   <data name="BrowsePlayniteTitle" xml:space="preserve"><value>Выберите Playnite.FullscreenApp.exe</value></data>
   <data name="RequirePlayniteLabel" xml:space="preserve"><value>Требовать Playnite</value></data>
   <data name="RequirePlayniteTooltip" xml:space="preserve"><value>Не входить без Playnite и выходить при закрытии Playnite.</value></data>

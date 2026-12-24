@@ -3,7 +3,7 @@ using System.Reflection;
 using System.Text;
 using Microsoft.Win32;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Hosting;
 
 internal static class SetupService
 {

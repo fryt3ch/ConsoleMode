@@ -1,6 +1,6 @@
 using System.ComponentModel;
 
-namespace ConsoleMode.Models;
+namespace ConsoleMode.Features.Display.Layout;
 
 public sealed class LayoutMonitorItem : INotifyPropertyChanged
 {

@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Avalonia;
+using ConsoleMode.Hosting;
 
 namespace ConsoleMode;
 

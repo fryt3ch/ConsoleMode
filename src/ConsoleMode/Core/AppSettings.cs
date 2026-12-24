@@ -1,4 +1,4 @@
-namespace ConsoleMode.Models;
+namespace ConsoleMode.Core;
 
 public sealed class AppSettings
 {

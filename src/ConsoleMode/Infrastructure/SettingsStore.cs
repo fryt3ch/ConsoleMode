@@ -1,7 +1,7 @@
 using System.Text.Json;
-using ConsoleMode.Infrastructure;
+using ConsoleMode.UI;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Infrastructure;
 
 public static class SettingsStore
 {

@@ -1,3 +1,5 @@
+using ConsoleMode.Engine;
+
 namespace ConsoleMode.UI;
 
 public interface ISettingsHost : IEngineStatusProvider

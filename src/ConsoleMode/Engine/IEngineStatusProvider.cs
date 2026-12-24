@@ -1,4 +1,4 @@
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Engine;
 
 public interface IEngineStatusProvider
 {

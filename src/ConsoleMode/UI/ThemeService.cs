@@ -1,6 +1,6 @@
 using Avalonia.Styling;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.UI;
 
 public static class ThemeService
 {

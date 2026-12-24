@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Infrastructure;
 
 public static class AppLogger
 {

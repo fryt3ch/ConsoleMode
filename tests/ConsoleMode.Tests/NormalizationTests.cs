@@ -1,5 +1,4 @@
 using ConsoleMode.Features.Display.Profiles;
-using ConsoleMode.Services;
 using Xunit;
 
 namespace ConsoleMode.Tests;

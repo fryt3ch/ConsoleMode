@@ -1,6 +1,6 @@
 using Microsoft.Win32;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Infrastructure;
 
 public static class AutostartService
 {

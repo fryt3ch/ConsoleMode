@@ -14,5 +14,5 @@ global using ConsoleMode.Features.Display.Models;
 global using ConsoleMode.Features.Launchers;
 global using ConsoleMode.Features.Launchers.Playnite;
 global using ConsoleMode.Features.Launchers.Steam;
-global using ConsoleMode.Models;
-global using ConsoleMode.Services;
+global using ConsoleMode.Infrastructure;
+global using ConsoleMode.UI.Models;

@@ -1,6 +1,6 @@
 using System.ComponentModel;
 
-namespace ConsoleMode.Models;
+namespace ConsoleMode.UI.Models;
 
 public sealed class AudioDeviceOption
 {

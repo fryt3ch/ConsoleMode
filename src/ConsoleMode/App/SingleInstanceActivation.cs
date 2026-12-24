@@ -1,4 +1,4 @@
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Hosting;
 
 internal static class SingleInstanceActivation
 {

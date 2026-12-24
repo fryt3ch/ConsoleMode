@@ -1,4 +1,4 @@
-namespace ConsoleMode.Models;
+namespace ConsoleMode.UI.Models;
 
 public sealed class GameRuleItem
 {

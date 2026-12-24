@@ -1,5 +1,6 @@
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
+using ConsoleMode.Engine;
 using ConsoleMode.Features.Audio;
 using ConsoleMode.Features.Display.Profiles;
 using ConsoleMode.Localization;

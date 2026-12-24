@@ -3,7 +3,7 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:loc="using:ConsoleMode.Localization"
-    xmlns:models="using:ConsoleMode.Models"
+    xmlns:models="using:ConsoleMode.Features.Display.Layout"
     xmlns:display="using:ConsoleMode.Features.Display.Models">
 
     <StackPanel Spacing="10">

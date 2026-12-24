@@ -1,4 +1,4 @@
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Infrastructure;
 
 public static class AppPaths
 {

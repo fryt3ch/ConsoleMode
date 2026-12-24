@@ -1,5 +1,3 @@
-using ConsoleMode.Models;
-
 namespace ConsoleMode.Features.Display.Layout;
 
 internal static class LayoutGeometry

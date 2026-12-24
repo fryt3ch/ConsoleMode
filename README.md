@@ -339,6 +339,24 @@ Requires the .NET 10 SDK (Windows).
 dotnet build src/ConsoleMode/ConsoleMode.csproj -c Release
 ```
 
+Run the test suite:
+
+```powershell
+dotnet test tests/ConsoleMode.Tests/ConsoleMode.Tests.csproj
+```
+
+### Project structure
+
+| Path | Purpose |
+|------|---------|
+| `src/ConsoleMode/App/` | Application host, startup, window manager and single-instance activation |
+| `src/ConsoleMode/Core/` | Shared settings and engine state models |
+| `src/ConsoleMode/Engine/` | Mode state machine, transitions, game profiles, watchdog and win-key override |
+| `src/ConsoleMode/Features/` | Display, audio, Steam/Playnite launcher and TV integrations |
+| `src/ConsoleMode/Infrastructure/` | Paths, logging, settings persistence, JSON context and input/process helpers |
+| `src/ConsoleMode/UI/` | Settings views, layout controls, dialogs, tray UI and view models |
+| `tests/ConsoleMode.Tests/` | xUnit tests for extracted display, audio, rules, settings and UI helper logic |
+
 Self-contained, trimmed distribution (users install nothing):
 
 ```powershell

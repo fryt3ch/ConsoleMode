@@ -1,4 +1,5 @@
 using ConsoleMode.Localization;
+using ConsoleMode.UI;
 
 namespace ConsoleMode.Infrastructure;
 

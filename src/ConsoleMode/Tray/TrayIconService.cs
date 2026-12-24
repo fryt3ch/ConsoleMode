@@ -23,7 +23,7 @@ public sealed class TrayIconService : IDisposable
         _lastState = engine.CurrentState;
 
         _icon.LeftClicked += OnLeftClicked;
-        _icon.DoubleClicked += OnDoubleClicked;
+        _icon.MiddleClicked += OnMiddleClicked;
         _icon.CommandInvoked += OnCommandInvoked;
         _icon.MenuFactory = BuildMenu;
     }
@@ -57,7 +57,7 @@ public sealed class TrayIconService : IDisposable
         Localizer.Instance.LanguageChanged -= OnLanguageChanged;
 
         _icon.LeftClicked -= OnLeftClicked;
-        _icon.DoubleClicked -= OnDoubleClicked;
+        _icon.MiddleClicked -= OnMiddleClicked;
         _icon.CommandInvoked -= OnCommandInvoked;
         _icon.Dispose();
     }
@@ -67,7 +67,7 @@ public sealed class TrayIconService : IDisposable
         Dispatcher.UIThread.Post(_host.ToggleSettingsWindow);
     }
 
-    private void OnDoubleClicked()
+    private void OnMiddleClicked()
     {
         Dispatcher.UIThread.Post(() => _ = _host.ToggleMonitoringAsync());
     }
@@ -133,8 +133,8 @@ public sealed class TrayIconService : IDisposable
         var newLine = Environment.NewLine;
         var appName = loc["AppName"];
         var clickHint = loc["TrayTooltipClick"];
-        var doubleClickHint = loc["TrayTooltipDoubleClick"];
-        var fixedLength = appName.Length + clickHint.Length + doubleClickHint.Length + (newLine.Length * 4);
+        var middleClickHint = loc["TrayTooltipMiddleClick"];
+        var fixedLength = appName.Length + clickHint.Length + middleClickHint.Length + (newLine.Length * 4);
         var statusBudget = MaxTooltipLength - fixedLength;
 
         if (statusBudget <= 0)
@@ -148,7 +148,7 @@ public sealed class TrayIconService : IDisposable
             TruncateWithEllipsis(status, statusBudget),
             string.Empty,
             clickHint,
-            doubleClickHint);
+            middleClickHint);
     }
 
     private static string TruncateWithEllipsis(string text, int maxLength)

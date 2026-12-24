@@ -22,14 +22,15 @@ internal sealed class Win32TrayIcon : IDisposable
 
     private const uint WM_APP = 0x8000;
     private const uint WM_TRAYICON = WM_APP + 1;
-    private const uint WM_TIMER = 0x0113;
     private const uint WM_LBUTTONDOWN = 0x0201;
     private const uint WM_LBUTTONUP = 0x0202;
     private const uint WM_LBUTTONDBLCLK = 0x0203;
     private const uint WM_RBUTTONDOWN = 0x0204;
     private const uint WM_RBUTTONUP = 0x0205;
+    private const uint WM_MBUTTONDOWN = 0x0207;
+    private const uint WM_MBUTTONUP = 0x0208;
+    private const uint WM_MBUTTONDBLCLK = 0x0209;
     private const uint WM_NULL = 0x0000;
-    private const uint SingleClickTimerId = 1;
 
     private const uint MF_STRING = 0x0;
     private const uint MF_SEPARATOR = 0x800;
@@ -60,7 +61,6 @@ internal sealed class Win32TrayIcon : IDisposable
     private bool _added;
     private bool _disposed;
     private bool _menuVisible;
-    private bool _singleClickPending;
     private long _suppressLeftUpUntil;
 
     public Win32TrayIcon()
@@ -70,7 +70,7 @@ internal sealed class Win32TrayIcon : IDisposable
 
     public event Action? LeftClicked;
 
-    public event Action? DoubleClicked;
+    public event Action? MiddleClicked;
 
     public event Action<int>? CommandInvoked;
 
@@ -134,8 +134,6 @@ internal sealed class Win32TrayIcon : IDisposable
         }
 
         _disposed = true;
-
-        CancelSingleClick();
 
         if (_hWnd != IntPtr.Zero && _added)
         {
@@ -325,13 +323,6 @@ internal sealed class Win32TrayIcon : IDisposable
                 return IntPtr.Zero;
             }
 
-            if (msg == WM_TIMER && wParam.ToInt64() == SingleClickTimerId)
-            {
-                CancelSingleClick();
-                LeftClicked?.Invoke();
-                return IntPtr.Zero;
-            }
-
             if (msg == WM_TRAYICON)
             {
                 var mouseMessage = (uint)lParam.ToInt64() & 0xFFFF;
@@ -344,15 +335,18 @@ internal sealed class Win32TrayIcon : IDisposable
                         HandleLeftButtonUp();
                         break;
                     case WM_LBUTTONDBLCLK:
-                        CancelSingleClick();
                         _suppressLeftUpUntil = Environment.TickCount64 + GetDoubleClickDelay();
-                        DoubleClicked?.Invoke();
+                        break;
+                    case WM_MBUTTONDOWN:
+                        break;
+                    case WM_MBUTTONUP:
+                        MiddleClicked?.Invoke();
+                        break;
+                    case WM_MBUTTONDBLCLK:
                         break;
                     case WM_RBUTTONDOWN:
-                        CancelSingleClick();
                         break;
                     case WM_RBUTTONUP:
-                        CancelSingleClick();
                         if (_menuVisible)
                         {
                             _ = EndMenu();
@@ -386,40 +380,7 @@ internal sealed class Win32TrayIcon : IDisposable
             return;
         }
 
-        if (_singleClickPending)
-        {
-            CancelSingleClick();
-            _suppressLeftUpUntil = now + GetDoubleClickDelay();
-            DoubleClicked?.Invoke();
-            return;
-        }
-
-        ScheduleSingleClick();
-    }
-
-    private void ScheduleSingleClick()
-    {
-        if (_hWnd == IntPtr.Zero)
-        {
-            return;
-        }
-
-        _ = SetTimer(
-            _hWnd,
-            new UIntPtr(SingleClickTimerId),
-            (uint)GetDoubleClickDelay(),
-            IntPtr.Zero);
-        _singleClickPending = true;
-    }
-
-    private void CancelSingleClick()
-    {
-        _singleClickPending = false;
-
-        if (_hWnd != IntPtr.Zero)
-        {
-            _ = KillTimer(_hWnd, new UIntPtr(SingleClickTimerId));
-        }
+        LeftClicked?.Invoke();
     }
 
     private static int GetDoubleClickDelay() =>
@@ -694,16 +655,6 @@ internal sealed class Win32TrayIcon : IDisposable
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetModuleHandleW")]
     private static extern IntPtr GetModuleHandleW(string? lpModuleName);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern UIntPtr SetTimer(
-        IntPtr hWnd,
-        UIntPtr nIDEvent,
-        uint uElapse,
-        IntPtr lpTimerFunc);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool KillTimer(IntPtr hWnd, UIntPtr uIDEvent);
 
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();

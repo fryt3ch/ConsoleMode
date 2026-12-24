@@ -77,7 +77,7 @@ The tray icon shows the monitoring state with a badge: green — monitoring is o
 red — monitoring is off.
 
 - **Left click** — show or hide the Settings window.
-- **Double click** — enable or disable monitoring.
+- **Middle click** — enable or disable monitoring.
 - **Right click** — open the menu:
   1. **Status: On / Off** — enables or disables the automatic switching logic.
      Turning it off while in Console Mode restores the desktop profile first.

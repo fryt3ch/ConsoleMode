@@ -34,6 +34,8 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
     private string? _activeGameProfileName;
     private string? _activeGameKey;
     private bool _frontendSeen;
+    private DateTime? _frontendMissingStart;
+    private bool _frontendWaitLogged;
     private bool _manualOverride;
     private bool _announcedController;
     private DateTime? _disconnectStart;
@@ -133,7 +135,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         _activeGameProfile = null;
         _activeGameProfileName = null;
         _activeGameKey = null;
-        _frontendSeen = false;
+        ResetFrontendTracking();
         _manualOverride = false;
         _announcedController = false;
         _disconnectStart = null;
@@ -199,6 +201,8 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
             _announcedController = false;
             _manualOverride = false;
             _consoleProfileMissingWarned = false;
+            _frontendMissingStart = null;
+            _frontendWaitLogged = false;
 
             if (!enabled && _mode == EngineMode.Console)
             {
@@ -378,14 +382,36 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
             if (_launcher.IsConsoleFrontendRunning(_settings))
             {
                 _frontendSeen = true;
+                _frontendMissingStart = null;
+                _frontendWaitLogged = false;
             }
             else if (_frontendSeen || !_launcher.IsRunning(_settings))
             {
-                AppLogger.Info($"{_launcher.DisplayName} closed - switching to Desktop Mode.");
-                await EnterDesktopCoreAsync("launcher closed", cancellationToken).ConfigureAwait(false);
-                _frontendSeen = false;
-                _manualOverride = false;
-                PublishState();
+                var now = DateTime.Now;
+                _frontendMissingStart ??= now;
+                var grace = _frontendSeen
+                    ? _launcher.FrontendCloseGrace
+                    : _launcher.FrontendStartupGrace;
+                var missingFor = now - _frontendMissingStart.Value;
+
+                if (missingFor >= grace)
+                {
+                    AppLogger.Info($"{_launcher.DisplayName} closed - switching to Desktop Mode.");
+                    await EnterDesktopCoreAsync("launcher closed", cancellationToken).ConfigureAwait(false);
+                    ResetFrontendTracking();
+                    _manualOverride = false;
+                    PublishState();
+                }
+                else if (!_frontendWaitLogged)
+                {
+                    _frontendWaitLogged = true;
+                    AppLogger.Info($"Waiting for {_launcher.DisplayName} frontend (grace {Math.Max(1, Math.Round(grace.TotalSeconds))}s)...");
+                }
+            }
+            else
+            {
+                _frontendMissingStart = null;
+                _frontendWaitLogged = false;
             }
         }
 
@@ -575,7 +601,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
     {
         AppLogger.Info($"Entering Console Mode ({reason}).");
         _launcher.CancelPending();
-        _frontendSeen = false;
+        ResetFrontendTracking();
         _activeGameProfile = null;
         _activeGameProfileName = null;
         _activeGameKey = null;
@@ -684,7 +710,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         _activeGameProfile = null;
         _activeGameProfileName = null;
         _activeGameKey = null;
-        _frontendSeen = false;
+        ResetFrontendTracking();
 
         _launcher.ExitConsoleMode(_settings);
 
@@ -735,6 +761,13 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         _mode = EngineMode.Desktop;
         PublishState();
         AppLogger.Info("Desktop Mode enabled.");
+    }
+
+    private void ResetFrontendTracking()
+    {
+        _frontendSeen = false;
+        _frontendMissingStart = null;
+        _frontendWaitLogged = false;
     }
 
     private static async Task DelayAsync(int milliseconds, CancellationToken cancellationToken)

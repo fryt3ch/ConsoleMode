@@ -28,7 +28,11 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
 
     public bool IsRunning(AppSettings settings) => IsPlayniteRunning();
 
-    public bool IsConsoleFrontendRunning(AppSettings settings) => IsFullscreenRunning();
+    public bool IsConsoleFrontendRunning(AppSettings settings) => IsFullscreenWindowRunning();
+
+    public TimeSpan FrontendStartupGrace => TimeSpan.FromSeconds(20);
+
+    public TimeSpan FrontendCloseGrace => TimeSpan.FromSeconds(3);
 
     public void EnterConsoleMode(AppSettings settings)
     {
@@ -48,6 +52,12 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
 
         if (string.Equals(behavior, PlayniteExitModes.Leave, StringComparison.Ordinal))
         {
+            return;
+        }
+
+        if (!IsPlayniteRunning())
+        {
+            AppLogger.Info("Playnite is not running - skipping exit action.");
             return;
         }
 
@@ -153,13 +163,56 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
     }
 
     private static bool IsPlayniteRunning() =>
-        IsFullscreenRunning() ||
-        RuntimeChecks.IsProcessRunning("Playnite.DesktopApp") ||
-        RuntimeChecks.IsProcessRunning("Playnite");
+        IsFullscreenProcessRunning() ||
+        RuntimeChecks.IsProcessRunning("Playnite.DesktopApp");
 
-    private static bool IsFullscreenRunning() =>
+    private static bool IsFullscreenProcessRunning() =>
         RuntimeChecks.IsProcessRunning("Playnite.FullscreenApp") ||
         RuntimeChecks.IsProcessRunning("Playnite");
+
+    private static bool IsFullscreenWindowRunning()
+    {
+        foreach (var name in new[] { "Playnite.FullscreenApp", "Playnite" })
+        {
+            Process[] processes;
+            try
+            {
+                processes = Process.GetProcessesByName(name);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"Failed to enumerate '{name}' processes: {ex.Message}");
+                continue;
+            }
+
+            try
+            {
+                foreach (var process in processes)
+                {
+                    try
+                    {
+                        if (process.MainWindowHandle != IntPtr.Zero)
+                        {
+                            return true;
+                        }
+                    }
+                    catch
+                    {
+                        // process exited or cannot be queried
+                    }
+                }
+            }
+            finally
+            {
+                foreach (var process in processes)
+                {
+                    process.Dispose();
+                }
+            }
+        }
+
+        return false;
+    }
 
     private static void ClosePlaynite(AppSettings settings)
     {

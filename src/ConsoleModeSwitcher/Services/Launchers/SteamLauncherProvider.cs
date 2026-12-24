@@ -13,6 +13,10 @@ public sealed class SteamLauncherProvider : ILauncherProvider
 
     public bool IsConsoleFrontendRunning(AppSettings settings) => RuntimeChecks.IsSteamBigPictureRunning();
 
+    public TimeSpan FrontendStartupGrace => TimeSpan.Zero;
+
+    public TimeSpan FrontendCloseGrace => TimeSpan.Zero;
+
     public void EnterConsoleMode(AppSettings settings)
     {
         SteamLauncher.OpenBigPicture();

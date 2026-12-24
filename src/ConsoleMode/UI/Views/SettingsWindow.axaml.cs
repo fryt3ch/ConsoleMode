@@ -1,15 +1,6 @@
-using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Platform;
 using Avalonia.Threading;
-using ConsoleMode.Features.Audio;
-using ConsoleMode.Features.Display.Monitors;
 using ConsoleMode.Features.Display.Profiles;
-using ConsoleMode.Features.Launchers;
-using ConsoleMode.Infrastructure;
-using ConsoleMode.Localization;
-using ConsoleMode.UI;
-using ConsoleMode.UI.Dialogs;
 using ConsoleMode.UI.Settings;
 
 namespace ConsoleMode.UI.Views;

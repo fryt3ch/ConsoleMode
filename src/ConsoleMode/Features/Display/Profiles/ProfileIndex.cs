@@ -1,7 +1,5 @@
 namespace ConsoleMode.Features.Display.Profiles;
 
-internal sealed record ProfileEntry(string Id, string Name, string Path);
-
 internal sealed class ProfileIndex
 {
     private readonly object _gate = new();

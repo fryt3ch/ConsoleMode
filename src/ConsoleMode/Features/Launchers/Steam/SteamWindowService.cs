@@ -2,8 +2,6 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
-using ConsoleMode.Infrastructure;
-
 namespace ConsoleMode.Features.Launchers.Steam;
 
 public static class SteamWindowService

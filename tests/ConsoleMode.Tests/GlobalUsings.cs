@@ -4,6 +4,5 @@ global using ConsoleMode.Features.Display.Layout;
 global using ConsoleMode.Features.Display.Models;
 global using ConsoleMode.Features.Launchers;
 global using ConsoleMode.Features.Launchers.Playnite;
-global using ConsoleMode.Features.Launchers.Steam;
 global using ConsoleMode.Infrastructure;
 global using ConsoleMode.UI.Models;

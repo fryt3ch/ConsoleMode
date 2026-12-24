@@ -3,10 +3,6 @@ using ConsoleMode.Localization;
 
 namespace ConsoleMode.UI.Settings;
 
-internal sealed record RuleBuildResult(
-    IReadOnlyList<GameRuleItem> Items,
-    IReadOnlyDictionary<string, string> NormalizedRules);
-
 internal static class RuleListItemBuilder
 {
     public static RuleBuildResult Build(

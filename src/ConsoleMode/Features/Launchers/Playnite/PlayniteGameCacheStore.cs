@@ -2,23 +2,6 @@ using System.Text.Json;
 
 namespace ConsoleMode.Features.Launchers.Playnite;
 
-public sealed class PlayniteGameCacheFile
-{
-    public string LibraryPath { get; set; } = string.Empty;
-    public DateTime UpdatedUtc { get; set; }
-    public List<PlayniteGameCacheEntry> Games { get; set; } = new();
-}
-
-public sealed class PlayniteGameCacheEntry
-{
-    public Guid Id { get; set; }
-    public string Name { get; set; } = string.Empty;
-    public List<string> ProcessNames { get; set; } = new();
-    public uint? SteamAppId { get; set; }
-}
-
-public sealed record PlayniteCachedGames(IReadOnlyList<PlayniteGame> Games, DateTime UpdatedUtc);
-
 public static class PlayniteGameCacheStore
 {
     public static PlayniteCachedGames? Load(string libraryPath)

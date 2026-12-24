@@ -1,4 +1,3 @@
-using ConsoleMode.Features.Audio;
 using Xunit;
 
 namespace ConsoleMode.Tests;

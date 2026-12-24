@@ -1,5 +1,3 @@
-using ConsoleMode.Features.Launchers.Playnite;
-
 namespace ConsoleMode.Features.Launchers;
 
 public sealed class LauncherSnapshotUpdater : IDisposable

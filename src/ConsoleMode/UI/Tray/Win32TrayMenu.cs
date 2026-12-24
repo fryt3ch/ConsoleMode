@@ -3,13 +3,6 @@ using static ConsoleMode.UI.Tray.Win32TrayInterop;
 
 namespace ConsoleMode.UI.Tray;
 
-internal readonly record struct Win32TrayMenuEntry(
-    string Text,
-    int CommandId,
-    bool IsChecked = false,
-    bool IsSeparator = false,
-    bool IsEnabled = true);
-
 internal static class Win32TrayMenu
 {
     public static int Show(IntPtr hWnd, IReadOnlyList<Win32TrayMenuEntry> entries)

@@ -1,5 +1,3 @@
-using ConsoleMode.Features.Launchers.Steam;
-
 namespace ConsoleMode.Features.Launchers.Playnite;
 
 public sealed class PlayniteLauncherProvider : ILauncherProvider

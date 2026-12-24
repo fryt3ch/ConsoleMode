@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using ConsoleMode.Infrastructure;
 using Xunit;
 
 namespace ConsoleMode.Tests;

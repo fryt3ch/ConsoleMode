@@ -1,4 +1,3 @@
-using ConsoleMode.Features.Audio;
 using ConsoleMode.Features.Display.Profiles;
 using ConsoleMode.Localization;
 using ConsoleMode.UI;

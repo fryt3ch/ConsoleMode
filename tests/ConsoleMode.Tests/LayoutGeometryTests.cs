@@ -1,4 +1,3 @@
-using ConsoleMode.Features.Display.Layout;
 using Xunit;
 
 namespace ConsoleMode.Tests;

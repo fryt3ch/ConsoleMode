@@ -1,11 +1,6 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Avalonia.Input;
-using Avalonia.Interactivity;
-using Avalonia.Media;
 using ConsoleMode.Features.Display.Layout;
-using ConsoleMode.Features.Display.Monitors;
-using ConsoleMode.Localization;
 
 namespace ConsoleMode.UI.Controls;
 

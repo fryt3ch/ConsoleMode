@@ -1,6 +1,4 @@
-using ConsoleMode.Core;
 using ConsoleMode.Features.Display.Profiles;
-using ConsoleMode.Infrastructure;
 
 namespace ConsoleMode.Engine;
 

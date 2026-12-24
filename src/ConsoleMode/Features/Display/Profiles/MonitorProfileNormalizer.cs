@@ -1,5 +1,3 @@
-using ConsoleMode.Features.Display.Models;
-
 namespace ConsoleMode.Features.Display.Profiles;
 
 internal static class MonitorProfileNormalizer

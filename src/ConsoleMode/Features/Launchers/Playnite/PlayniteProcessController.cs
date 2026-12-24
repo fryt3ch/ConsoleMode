@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using ConsoleMode.Infrastructure;
 
 namespace ConsoleMode.Features.Launchers.Playnite;
 

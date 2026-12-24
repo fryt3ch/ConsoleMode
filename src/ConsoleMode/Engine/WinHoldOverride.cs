@@ -1,5 +1,3 @@
-using ConsoleMode.Core;
-
 namespace ConsoleMode.Engine;
 
 internal sealed class WinHoldOverride

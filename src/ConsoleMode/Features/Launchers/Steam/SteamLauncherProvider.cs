@@ -1,5 +1,3 @@
-using ConsoleMode.Infrastructure;
-
 namespace ConsoleMode.Features.Launchers.Steam;
 
 public sealed class SteamLauncherProvider : ILauncherProvider

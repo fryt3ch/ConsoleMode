@@ -2,8 +2,6 @@ using ConsoleMode.Localization;
 
 namespace ConsoleMode.Features.Display.Profiles;
 
-internal sealed record ProfileSnapshotEntry(string Id, string Name, string Summary);
-
 public sealed class ProfileSnapshot
 {
     private readonly IReadOnlyDictionary<string, ProfileSnapshotEntry> _byId;

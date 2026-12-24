@@ -1,7 +1,5 @@
 namespace ConsoleMode.Engine;
 
-internal readonly record struct GameRuleTarget(string Key, string Profile);
-
 internal sealed class RuleIndex
 {
     private readonly Dictionary<string, string> _launcherRules = new(StringComparer.OrdinalIgnoreCase);

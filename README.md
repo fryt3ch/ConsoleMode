@@ -16,7 +16,7 @@
 
 <p align="center"><b>Windows 10 1809+ / Windows 11 only.</b></p>
 
-<img width="1027" height="855" alt="Screenshot 2026-12-04 023413" src="https://github.com/user-attachments/assets/6a4df7df-2a24-4e14-90ac-b70a7c405792" />
+<img width="1002" height="822" alt="Screenshot 2026-12-24 150036" src="https://github.com/user-attachments/assets/5adf598a-3d6b-4883-95d9-b55dc37207c0" />
 
 ---
 
@@ -107,8 +107,7 @@ profile is managed by the app automatically and no longer needs to be selected.
 The **Data folder** button (bottom-left) opens `%APPDATA%\frytech.ConsoleMode` in Explorer.
 
 ### TV Control
-<img width="1251" height="935" alt="Screenshot 2026-12-01 200426" src="https://github.com/user-attachments/assets/429fecb3-792a-43be-a781-732e1d3bde49" />
-
+<img width="1002" height="867" alt="Screenshot 2026-12-24 150125" src="https://github.com/user-attachments/assets/406e919e-a983-4c04-bc68-a10d8d0039ef" />
 
 - Home Assistant server and long-lived access token
 - TV entity, HDMI source and/or HDMI deep-link URI
@@ -118,8 +117,7 @@ The **Data folder** button (bottom-left) opens `%APPDATA%\frytech.ConsoleMode` i
 > `select_source`; use the HDMI URI (`play_media`) instead.
 
 ### Game Profiles
-<img width="1429" height="938" alt="Screenshot 2026-12-01 200430" src="https://github.com/user-attachments/assets/44be1503-9a85-4bef-ae45-92f10bfb26e5" />
-
+<img width="1002" height="867" alt="Screenshot 2026-12-24 150130" src="https://github.com/user-attachments/assets/436742bd-6d1e-42a1-beaa-bad6989c094c" />
 
 Per-game monitor profiles. While Console Mode is active, the app watches the selected
 launcher's running game and, as a fallback, process names.
@@ -158,9 +156,8 @@ use a grace period so the app does not leave Console Mode prematurely. Create th
 referenced display profile first (e.g. a `1440p` profile with the TV set to 2560×1440).
 
 ### Profiles
-<img width="1151" height="883" alt="Screenshot 2026-12-04 021657" src="https://github.com/user-attachments/assets/48e13667-64a3-46b9-8ce3-629709c92ab3" />
-<img width="1074" height="879" alt="Screenshot 2026-12-04 021652" src="https://github.com/user-attachments/assets/1051992f-6c8c-4648-b73c-23e4a8f45654" />
-
+<img width="1002" height="822" alt="Screenshot 2026-12-24 150102" src="https://github.com/user-attachments/assets/0784ce51-49c9-4dc3-83a8-eb7604b59732" />
+<img width="1002" height="822" alt="Screenshot 2026-12-24 150111" src="https://github.com/user-attachments/assets/ab166f20-86c0-49bc-a444-feb2f357978f" />
 
 A profile describes a set of displays with their resolution, refresh rate, HDR state and
 position in the virtual desktop. Displays are arranged on a canvas by dragging, like in
@@ -206,8 +203,7 @@ profiles are converted to the multi-display format preserving all their monitors
 positions and modes; the original files are backed up to `profiles/legacy-backup`.
 
 ### Log
-<img width="1090" height="890" alt="Screenshot 2026-12-01 200436" src="https://github.com/user-attachments/assets/fba8caa1-f459-4668-acd7-ca1399b86a98" />
-
+<img width="1002" height="867" alt="Screenshot 2026-12-24 150136" src="https://github.com/user-attachments/assets/8fa35d45-632d-4a22-8eba-3fcc08e82715" />
 
 The rightmost **Log** tab shows a live view of the current log (last 2000 lines, refreshed
 automatically). **Export log** saves the current `app.log` to a file of your choice.

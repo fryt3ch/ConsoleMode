@@ -38,9 +38,24 @@ Use `--hidden` to start it in the background without opening a window.
 
 ## Installation
 
-Download the self-contained release archive, extract it anywhere and run
-`ConsoleMode.exe`. Nothing else needs to be installed — the .NET runtime and
-Avalonia are bundled (no Windows App SDK required).
+Install with winget (recommended):
+
+```powershell
+winget install --id frytech.ConsoleMode -e
+```
+
+Winget installs the app into `%LOCALAPPDATA%\frytech.ConsoleMode`, creates a Start Menu
+shortcut and registers an uninstall entry. Upgrades replace the files in place and
+automatically stop a running instance first:
+
+```powershell
+winget upgrade --id frytech.ConsoleMode -e
+winget uninstall --id frytech.ConsoleMode -e
+```
+
+Alternatively, download the self-contained release archive, extract it anywhere and run
+`ConsoleMode.exe`. Nothing else needs to be installed — the .NET runtime and Avalonia are
+bundled (no Windows App SDK required).
 
 Display profiles are managed by the app itself — no extra tools are required.
 
@@ -50,6 +65,8 @@ Display profiles are managed by the app itself — no extra tools are required.
 |---------|----------|
 | `ConsoleMode.exe` | Opens Settings and keeps running in the tray |
 | `ConsoleMode.exe --hidden` | Starts in the tray without opening a window |
+| `ConsoleMode.exe --install` | Installs/updates the app into `%LOCALAPPDATA%\frytech.ConsoleMode` (used by winget) |
+| `ConsoleMode.exe --uninstall` | Removes the installed app files, shortcut and uninstall entry |
 
 Autostart uses `--hidden`.
 
@@ -213,6 +230,7 @@ Green status messages disappear after 3 seconds; errors stay until the next acti
 
 | Path | Purpose |
 |------|---------|
+| `%LOCALAPPDATA%\frytech.ConsoleMode` | Application files (winget installation directory) |
 | `%APPDATA%\frytech.ConsoleMode\config.json` | Application settings and per-game rules |
 | `%APPDATA%\frytech.ConsoleMode\profiles\*.json` | Display profiles |
 | `%APPDATA%\frytech.ConsoleMode\profiles\Desktop.json` | Automatically maintained desktop profile |
@@ -335,6 +353,11 @@ Result: about **46 MB** unpacked / **~20 MB** zipped. Trimming is enabled for Re
 the project; use `-p:PublishTrimmed=false` if you need to disable it.
 
 Zip the `publish` folder and distribute it.
+
+Winget manifest templates live in `packaging/winget` and the generator is
+`scripts/generate-winget-manifests.ps1`. The release workflow only runs for changes under
+`src/ConsoleMode/**` or `ConsoleMode.sln`; documentation-only changes do not create a
+release or submit anything to winget.
 
 ## License
 

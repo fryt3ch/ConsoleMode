@@ -5,3 +5,9 @@ obj/
 .vs/
 publish/
 *.user
+
+# Generated winget manifests
+winget-manifests/
+
+# Personal maintainer guide
+WINGET.md

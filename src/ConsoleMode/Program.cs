@@ -9,8 +9,20 @@ internal static class Program
     private static Mutex? _instanceMutex;
 
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
+        if (args.Any(argument =>
+                string.Equals(argument, "--install", StringComparison.OrdinalIgnoreCase)))
+        {
+            return SetupService.Install();
+        }
+
+        if (args.Any(argument =>
+                string.Equals(argument, "--uninstall", StringComparison.OrdinalIgnoreCase)))
+        {
+            return SetupService.Uninstall();
+        }
+
         _instanceMutex = new Mutex(true, @"Local\ConsoleMode.SingleInstance", out var createdNew);
         if (!createdNew)
         {
@@ -22,10 +34,10 @@ internal static class Program
                 _ = SingleInstanceActivation.TrySignal();
             }
 
-            return;
+            return 0;
         }
 
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
     public static AppBuilder BuildAvaloniaApp() =>

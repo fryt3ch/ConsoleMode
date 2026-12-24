@@ -1,3 +1,5 @@
+using ConsoleMode.Infrastructure;
+
 namespace ConsoleMode.Services;
 
 public sealed class SteamLauncherProvider : ILauncherProvider
@@ -9,9 +11,9 @@ public sealed class SteamLauncherProvider : ILauncherProvider
 
     public bool RequiresFrontend(AppSettings settings) => settings.RequireSteam;
 
-    public bool IsRunning(AppSettings settings) => RuntimeChecks.IsSteamRunning();
+    public bool IsRunning(AppSettings settings) => ProcessProbe.IsSteamRunning();
 
-    public bool IsConsoleFrontendRunning(AppSettings settings) => RuntimeChecks.IsSteamBigPictureRunning();
+    public bool IsConsoleFrontendRunning(AppSettings settings) => ProcessProbe.IsSteamBigPictureRunning();
 
     public TimeSpan FrontendStartupGrace => TimeSpan.Zero;
 
@@ -24,7 +26,7 @@ public sealed class SteamLauncherProvider : ILauncherProvider
 
     public void ExitConsoleMode(AppSettings settings)
     {
-        if (RuntimeChecks.IsSteamBigPictureRunning())
+        if (ProcessProbe.IsSteamBigPictureRunning())
         {
             AppLogger.Info("Closing Steam Big Picture...");
             SteamLauncher.CloseBigPicture();

@@ -68,16 +68,6 @@ public static class PlayniteGameScanner
         });
     }
 
-    public static IReadOnlyList<PlayniteGame> ScanCached(AppSettings settings)
-    {
-        return ScanLibrary(settings).Games;
-    }
-
-    public static IReadOnlyList<PlayniteGame> ScanCached()
-    {
-        return ScanCached(new AppSettings());
-    }
-
     public static bool TryGetCachedGame(Guid id, out PlayniteGame game)
     {
         var lookup = Volatile.Read(ref _cachedLookup);

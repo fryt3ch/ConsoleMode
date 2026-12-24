@@ -51,8 +51,6 @@ public static class LauncherRegistry
 
     public static IReadOnlyList<ILauncherProvider> All => Providers;
 
-    public static IReadOnlyList<string> KnownIds => Providers.Select(provider => provider.Id).ToArray();
-
     public static string Normalize(string? id)
     {
         if (string.IsNullOrWhiteSpace(id))

@@ -1,3 +1,5 @@
+using ConsoleMode.Infrastructure;
+
 namespace ConsoleMode.Services;
 
 public static class SteamIntroService
@@ -41,7 +43,7 @@ public static class SteamIntroService
         }
     }
 
-    public static bool IsSteamRunning() => RuntimeChecks.IsSteamRunning();
+    public static bool IsSteamRunning() => ProcessProbe.IsSteamRunning();
 
     public static void ApplyStartupState(bool enabled)
     {

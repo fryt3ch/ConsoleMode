@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
+using ConsoleMode.Infrastructure;
+
 namespace ConsoleMode.Services;
 
 public static class SteamWindowService
@@ -19,14 +21,14 @@ public static class SteamWindowService
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                if (RuntimeChecks.IsSteamBigPictureRunning())
+                if (ProcessProbe.IsSteamBigPictureRunning())
                 {
                     waitedForBigPicture = true;
                     await Task.Delay(250, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
-                if (!RuntimeChecks.IsSteamRunning())
+                if (!ProcessProbe.IsSteamRunning())
                 {
                     return;
                 }

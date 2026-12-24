@@ -44,34 +44,6 @@ public static class SteamGameScanner
         }
     }
 
-    public static IReadOnlyList<SteamGame> Scan(string? steamPath = null)
-    {
-        steamPath ??= GetSteamPath();
-        if (string.IsNullOrWhiteSpace(steamPath) || !Directory.Exists(steamPath))
-        {
-            AppLogger.Warn("Steam installation not found.");
-            return Array.Empty<SteamGame>();
-        }
-
-        var map = new Dictionary<ulong, SteamGame>();
-        foreach (var game in GetInstalledApps(steamPath))
-        {
-            map.TryAdd(game.AppId, game);
-        }
-
-        foreach (var game in GetShortcutApps(steamPath))
-        {
-            map.TryAdd(game.AppId, game);
-        }
-
-        PublishLookup(map);
-
-        return map.Values
-            .OrderBy(game => game.Source, StringComparer.Ordinal)
-            .ThenBy(game => game.Name, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-    }
-
     public static IReadOnlyList<SteamGame> ScanCached(string? steamPath = null)
     {
         lock (ScanGate)
@@ -267,61 +239,6 @@ public static class SteamGameScanner
         _librariesFileMtime = mtime;
         _librariesCache = libraries.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return _librariesCache;
-    }
-
-    private static IEnumerable<SteamGame> GetInstalledApps(string root)
-    {
-        var result = new List<SteamGame>();
-        var libraries = new List<string> { root };
-        var libraryFile = Path.Combine(root, "steamapps", "libraryfolders.vdf");
-
-        try
-        {
-            if (File.Exists(libraryFile))
-            {
-                var content = File.ReadAllText(libraryFile);
-                foreach (Match match in Regex.Matches(content, "\"path\"\\s+\"([^\"]+)\""))
-                {
-                    libraries.Add(match.Groups[1].Value.Replace("\\\\", "\\"));
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error($"Failed to read libraryfolders.vdf at {libraryFile}", ex);
-        }
-
-        foreach (var library in libraries.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            var steamApps = Path.Combine(library, "steamapps");
-            if (!Directory.Exists(steamApps))
-            {
-                continue;
-            }
-
-            foreach (var manifest in Directory.EnumerateFiles(steamApps, "appmanifest_*.acf"))
-            {
-                try
-                {
-                    var text = File.ReadAllText(manifest);
-                    var idMatch = Regex.Match(text, "\"appid\"\\s+\"(\\d+)\"");
-                    if (!idMatch.Success || !ulong.TryParse(idMatch.Groups[1].Value, out var appId))
-                    {
-                        continue;
-                    }
-
-                    var nameMatch = Regex.Match(text, "\"name\"\\s+\"([^\"]*)\"");
-                    var name = nameMatch.Success ? nameMatch.Groups[1].Value : string.Empty;
-                    result.Add(new SteamGame(appId, name, "Steam"));
-                }
-                catch (Exception ex)
-                {
-                    AppLogger.Error($"Failed to parse appmanifest {manifest}", ex);
-                }
-            }
-        }
-
-        return result;
     }
 
     private static IEnumerable<SteamGame> GetShortcutApps(string root)

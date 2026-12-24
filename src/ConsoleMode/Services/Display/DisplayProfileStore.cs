@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using ConsoleMode.Features.Display.Profiles;
 using ConsoleMode.Localization;
 
 namespace ConsoleMode.Services;
@@ -449,15 +450,6 @@ public static class DisplayProfileStore
         return changed;
     }
 
-    public static IReadOnlyList<string> ListProfileNames()
-    {
-        return GetEntries()
-            .Where(entry => !string.Equals(entry.Id, DesktopProfileId, StringComparison.OrdinalIgnoreCase))
-            .Select(entry => entry.Name)
-            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-    }
-
     public static string? ResolveId(string? reference)
     {
         return TryResolve(reference, out var entry) ? entry.Id : null;
@@ -485,7 +477,7 @@ public static class DisplayProfileStore
         savedId = null;
         errorKey = null;
 
-        if (!TryNormalizeName(rawName, out var name, out errorKey))
+        if (!ProfileNameRules.TryNormalize(rawName, out var name, out errorKey))
         {
             return false;
         }
@@ -509,7 +501,7 @@ public static class DisplayProfileStore
             return false;
         }
 
-        NormalizeMonitorProfile(draft);
+        MonitorProfileNormalizer.Normalize(draft);
 
         if (draft.Monitors.Count == 0 || !draft.Monitors.Any(monitor => monitor.Enabled))
         {
@@ -638,64 +630,6 @@ public static class DisplayProfileStore
         return true;
     }
 
-    public static bool TryRename(string reference, string? rawNewName, out string? errorKey)
-    {
-        errorKey = null;
-
-        if (!TryNormalizeName(rawNewName, out var newName, out errorKey))
-        {
-            return false;
-        }
-
-        if (!TryResolve(reference, out var entry))
-        {
-            errorKey = "ProfileNotFound";
-            return false;
-        }
-
-        if (string.Equals(entry.Id, DesktopProfileId, StringComparison.OrdinalIgnoreCase))
-        {
-            errorKey = "ProfileManagedByApp";
-            return false;
-        }
-
-        if (NameExists(newName, entry.Id))
-        {
-            errorKey = "ProfileExists";
-            return false;
-        }
-
-        try
-        {
-            if (TryReadMonitorFile(entry.Path, out var monitorProfile, out _) &&
-                monitorProfile is { Monitors.Count: > 0 })
-            {
-                monitorProfile.Name = newName;
-                WriteMonitorProfileFile(entry.Path, monitorProfile);
-            }
-            else
-            {
-                if (!TryReadFile(entry.Path, out var profile, out errorKey) || profile is null)
-                {
-                    return false;
-                }
-
-                profile.Name = newName;
-                WriteProfileFile(entry.Path, profile);
-            }
-
-            InvalidateSummaryCache();
-            AppLogger.Info($"Renamed display profile '{entry.Name}' to '{newName}'.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error($"Failed to rename display profile '{entry.Name}'", ex);
-            errorKey = "ProfileRenameFailed";
-            return false;
-        }
-    }
-
     public static bool TryDelete(string reference, out string? errorKey)
     {
         errorKey = null;
@@ -736,27 +670,6 @@ public static class DisplayProfileStore
         }
 
         return new ProfileSnapshot(byId, nameToId);
-    }
-
-    public static IReadOnlyList<ProfileListItem> GetProfileItems()
-    {
-        return CaptureSnapshot().GetItems();
-    }
-
-    public static string GetProfileSummary(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return string.Empty;
-        }
-
-        if (!TryResolve(name, out var entry))
-        {
-            return Localizer.Format("ProfileNotFound", name.Trim());
-        }
-
-        EnsureSummaryLanguage();
-        return GetCachedSummary(entry.Path);
     }
 
     public static void InvalidateSummaryCache()
@@ -1051,7 +964,7 @@ public static class DisplayProfileStore
                 return false;
             }
 
-            NormalizeMonitorProfile(profile);
+            MonitorProfileNormalizer.Normalize(profile);
             return true;
         }
         catch (Exception ex)
@@ -1059,30 +972,6 @@ public static class DisplayProfileStore
             AppLogger.Error($"Failed to read display profile '{path}'", ex);
             errorKey = "ProfileReadFailed";
             return false;
-        }
-    }
-
-    private static void NormalizeMonitorProfile(MonitorProfileFile profile)
-    {
-        profile.Monitors ??= new List<MonitorConfigFile>();
-        if (profile.Monitors.Count == 0)
-        {
-            return;
-        }
-
-        var enabled = profile.Monitors.Where(monitor => monitor.Enabled).ToList();
-        var primary = profile.Monitors.FirstOrDefault(monitor => monitor.Primary && monitor.Enabled) ??
-                      enabled.FirstOrDefault() ??
-                      profile.Monitors[0];
-
-        var offsetX = primary.X;
-        var offsetY = primary.Y;
-
-        foreach (var monitor in profile.Monitors)
-        {
-            monitor.Primary = ReferenceEquals(monitor, primary);
-            monitor.X -= offsetX;
-            monitor.Y -= offsetY;
         }
     }
 
@@ -1287,7 +1176,7 @@ public static class DisplayProfileStore
             Monitors = configs,
         };
 
-        NormalizeMonitorProfile(profile);
+        MonitorProfileNormalizer.Normalize(profile);
         return profile;
     }
 
@@ -1297,30 +1186,6 @@ public static class DisplayProfileStore
         Directory.CreateDirectory(backupDir);
         var destination = Path.Combine(backupDir, Path.GetFileName(path));
         File.Copy(path, destination, overwrite: true);
-    }
-
-    private static bool TryNormalizeName(string? rawName, out string name, out string? errorKey)
-    {
-        name = rawName?.Trim() ?? string.Empty;
-        errorKey = null;
-
-        if (name.Length == 0)
-        {
-            errorKey = "ProfileNameRequired";
-            return false;
-        }
-
-        if (name.Length > 100 ||
-            name is "." or ".." ||
-            name.EndsWith(' ') ||
-            name.EndsWith('.') ||
-            name.Any(char.IsControl))
-        {
-            errorKey = "ProfileNameInvalid";
-            return false;
-        }
-
-        return true;
     }
 
     private static string GetPath(string name) =>

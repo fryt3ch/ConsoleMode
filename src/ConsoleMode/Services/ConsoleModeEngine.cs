@@ -1,4 +1,5 @@
-using System.Diagnostics;
+using ConsoleMode.Engine;
+using ConsoleMode.Infrastructure;
 
 namespace ConsoleMode.Services;
 
@@ -20,8 +21,7 @@ public sealed record EngineState(
 public sealed class ConsoleModeEngine : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<string, string> _launcherRules = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, string> _processRules = new(StringComparer.OrdinalIgnoreCase);
+    private readonly RuleIndex _ruleIndex = new();
 
     private AppSettings _settings;
     private ILauncherProvider _launcher;
@@ -53,7 +53,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         _settings = settings;
         _launcher = LauncherRegistry.Get(settings.Launcher);
         _monitoringEnabled = settings.MonitoringEnabled;
-        BuildRuleIndex(rules);
+        _ruleIndex.Update(rules);
         _state = new EngineState(_monitoringEnabled, EngineMode.Desktop, null, null);
     }
 
@@ -145,7 +145,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         _consoleProfileMissingWarned = false;
         _launcher.CancelPending();
         AudioSwitchService.ClearPending();
-        BuildRuleIndex(rules);
+        _ruleIndex.Update(rules);
 
         Start();
     }
@@ -159,7 +159,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
             _launcher = LauncherRegistry.Get(settings.Launcher);
             _monitoringEnabled = settings.MonitoringEnabled;
             _consoleProfileMissingWarned = false;
-            BuildRuleIndex(rules);
+            _ruleIndex.Update(rules);
         }
         finally
         {
@@ -174,7 +174,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            BuildRuleIndex(rules);
+            _ruleIndex.Update(rules);
         }
         finally
         {
@@ -242,39 +242,6 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         }
 
         PublishState();
-    }
-
-    private void BuildRuleIndex(Dictionary<string, string> rules)
-    {
-        _launcherRules.Clear();
-        _processRules.Clear();
-
-        foreach (var pair in rules)
-        {
-            if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value))
-            {
-                continue;
-            }
-
-            var key = pair.Key.Trim();
-            if (key.Contains(':'))
-            {
-                _launcherRules[key] = pair.Value.Trim();
-            }
-            else
-            {
-                var name = key;
-                if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    name = name[..^4];
-                }
-
-                if (name.Length > 0)
-                {
-                    _processRules[name] = pair.Value.Trim();
-                }
-            }
-        }
     }
 
     private async Task LoopAsync(CancellationToken cancellationToken)
@@ -564,26 +531,10 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         }
     }
 
-    private (string Key, string Profile)? GetActiveGameTarget()
+    private GameRuleTarget? GetActiveGameTarget()
     {
         var launcherKey = _launcher.GetRunningGameKey(_settings);
-        if (!string.IsNullOrWhiteSpace(launcherKey) &&
-            _launcherRules.TryGetValue(launcherKey, out var profile))
-        {
-            return (launcherKey, profile);
-        }
-
-        foreach (var pair in _processRules)
-        {
-            if (!RuntimeChecks.IsProcessRunning(pair.Key))
-            {
-                continue;
-            }
-
-            return (pair.Key, pair.Value);
-        }
-
-        return null;
+        return _ruleIndex.Resolve(launcherKey, ProcessProbe.IsProcessRunning);
     }
 
     private async Task<bool> TryEnterConsoleAsync(string reason, CancellationToken cancellationToken)
@@ -812,67 +763,5 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         _disposed = true;
         await StopAsync().ConfigureAwait(false);
         _gate.Dispose();
-    }
-}
-
-internal static class RuntimeChecks
-{
-    public static bool IsProcessRunning(string processName)
-    {
-        var processes = GetProcesses(processName);
-        try
-        {
-            return processes.Length > 0;
-        }
-        finally
-        {
-            Dispose(processes);
-        }
-    }
-
-    public static bool IsSteamRunning() => IsProcessRunning("steam");
-
-    public static bool IsSteamBigPictureRunning()
-    {
-        var processes = GetProcesses("steamwebhelper");
-        try
-        {
-            return processes.Any(process =>
-            {
-                try
-                {
-                    return process.MainWindowTitle.Contains("Big Picture", StringComparison.OrdinalIgnoreCase);
-                }
-                catch
-                {
-                    return false;
-                }
-            });
-        }
-        finally
-        {
-            Dispose(processes);
-        }
-    }
-
-    private static Process[] GetProcesses(string name)
-    {
-        try
-        {
-            return Process.GetProcessesByName(name);
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error($"Failed to enumerate process '{name}'", ex);
-            return Array.Empty<Process>();
-        }
-    }
-
-    private static void Dispose(IEnumerable<Process> processes)
-    {
-        foreach (var process in processes)
-        {
-            process.Dispose();
-        }
     }
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ConsoleMode.Infrastructure;
 
 namespace ConsoleMode.Services;
 
@@ -163,11 +164,11 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
 
     private static bool IsPlayniteRunning() =>
         IsFullscreenProcessRunning() ||
-        RuntimeChecks.IsProcessRunning("Playnite.DesktopApp");
+        ProcessProbe.IsProcessRunning("Playnite.DesktopApp");
 
     private static bool IsFullscreenProcessRunning() =>
-        RuntimeChecks.IsProcessRunning("Playnite.FullscreenApp") ||
-        RuntimeChecks.IsProcessRunning("Playnite");
+        ProcessProbe.IsProcessRunning("Playnite.FullscreenApp") ||
+        ProcessProbe.IsProcessRunning("Playnite");
 
     private static bool IsFullscreenWindowRunning()
     {

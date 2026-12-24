@@ -1,15 +1,15 @@
-using System.Runtime.InteropServices;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using ConsoleMode.Features.Audio;
 using ConsoleMode.Features.Display.Profiles;
 using ConsoleMode.Localization;
+using ConsoleMode.UI;
 using ConsoleMode.UI.Tray;
-using ConsoleMode.Views;
+using ConsoleMode.UI.Views;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Hosting;
 
-public sealed class AppHost : IEngineStatusProvider
+public sealed class AppHost : ISettingsHost
 {
     private readonly IClassicDesktopStyleApplicationLifetime _desktop;
 
@@ -20,10 +20,9 @@ public sealed class AppHost : IEngineStatusProvider
     private SteamIntroService _steamIntro = null!;
     private ConsoleModeEngine? _engine;
     private TrayIconService? _tray;
-    private SettingsWindow? _settingsWindow;
     private LauncherSnapshotUpdater? _launcherUpdater;
-    private EventWaitHandle? _activationEvent;
-    private Thread? _activationThread;
+    private SettingsWindowManager? _windowManager;
+    private SingleInstanceListener? _singleInstance;
 
     public AppHost(IClassicDesktopStyleApplicationLifetime desktop)
     {
@@ -37,71 +36,12 @@ public sealed class AppHost : IEngineStatusProvider
 
     public void Initialize()
     {
-        AppPaths.MigrateLegacyIfNeeded();
-        AppPaths.EnsureCreated();
-        if (AppPaths.MigratedLegacy)
-        {
-            AppLogger.Info($"Migrated application data from '{AppPaths.LegacyRoot}' to '{AppPaths.Root}'.");
-        }
-
-        if (!string.IsNullOrWhiteSpace(AppPaths.MigrationError))
-        {
-            AppLogger.Warn($"Failed to migrate some application data from '{AppPaths.LegacyRoot}': {AppPaths.MigrationError}");
-        }
-
-        _settings = SettingsStore.Load();
-        AutostartService.MigrateLegacy();
-        AutostartService.EnsureHiddenArgument();
-        Localizer.Instance.SetLanguage(_settings.Language);
-        ThemeService.Apply(_settings.Theme);
-        AppLogger.Info($"UI language: {Localizer.Instance.Language}, theme: {_settings.Theme}.");
-
-        _audio = new AudioSessionService();
-        _profiles = new ProfileStore(audio: _audio);
-
-        var steamScanner = new SteamGameScanner();
-        var playniteScanner = new PlayniteGameScanner();
-        _launchers = new LauncherRegistry(steamScanner, playniteScanner);
-        _steamIntro = new SteamIntroService(steamScanner);
-
-        var startupSettings = _settings.Clone();
-        _ = Task.Run(() => _steamIntro.ApplyStartupState(startupSettings.DisableBigPictureIntro));
-
-        _profiles.MigrateLegacyProfiles();
-
-        var settingsChanged = _profiles.EnsureDesktopProfile(_settings);
-        if (_profiles.NormalizeSettingsReferences(_settings))
-        {
-            settingsChanged = true;
-        }
-
-        if (settingsChanged)
-        {
-            SettingsStore.Save(_settings);
-        }
-
-        _profiles.LockDesktopProfile();
-
-        var willEnterConsole =
-            _settings.MonitoringEnabled &&
-            _settings.AutoSwitch &&
-            _profiles.Exists(_settings.ConsoleMode) &&
-            XInput.IsControllerConnected();
-        if (_settings.ApplyDesktopOnStart && !willEnterConsole)
-        {
-            _ = Task.Run(() =>
-            {
-                if (_profiles.ApplyDesktopIfNeeded(out var error))
-                {
-                    AppLogger.Info("Applied Desktop profile on startup.");
-                }
-                else if (!string.IsNullOrWhiteSpace(error) &&
-                         !string.Equals(error, "ProfileNotFound", StringComparison.Ordinal))
-                {
-                    AppLogger.Warn($"Failed to apply Desktop profile on startup: {error}");
-                }
-            });
-        }
+        var startup = AppStartup.Initialize();
+        _settings = startup.Settings;
+        _audio = startup.Services.Audio;
+        _profiles = startup.Services.Profiles;
+        _launchers = startup.Services.Launchers;
+        _steamIntro = startup.Services.SteamIntro;
 
         _engine = new ConsoleModeEngine(_settings, _settings.GameProfiles, _profiles, _audio, _launchers);
         _engine.StateChanged += OnEngineStateChanged;
@@ -109,8 +49,10 @@ public sealed class AppHost : IEngineStatusProvider
         _tray = new TrayIconService(_engine, this);
         _tray.Initialize();
 
+        _windowManager = new SettingsWindowManager(CreateSettingsWindow);
+
         _engine.Start();
-        StartActivationListener();
+        _singleInstance = new SingleInstanceListener(OpenSettings);
 
         _launcherUpdater = new LauncherSnapshotUpdater(_launchers, () => _settings.PlaynitePath);
         _launcherUpdater.Start();
@@ -118,155 +60,21 @@ public sealed class AppHost : IEngineStatusProvider
         AppLogger.Info("Console Mode started.");
     }
 
-    private void StartActivationListener()
+    public void OpenSettings() => _windowManager?.Open();
+
+    public void ToggleSettingsWindow() => _windowManager?.Toggle();
+
+    public void PrewarmSettingsWindow() => _windowManager?.Prewarm();
+
+    private SettingsWindow CreateSettingsWindow()
     {
-        try
-        {
-            var activationEvent = new EventWaitHandle(
-                false,
-                EventResetMode.AutoReset,
-                SingleInstanceActivation.EventName);
-            _activationEvent = activationEvent;
-
-            _activationThread = new Thread(() =>
-            {
-                while (true)
-                {
-                    activationEvent.WaitOne();
-                    Dispatcher.UIThread.Post(OpenSettings);
-                }
-            })
-            {
-                IsBackground = true,
-                Name = "Settings activation listener",
-            };
-
-            _activationThread.Start();
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error("Failed to start settings activation listener", ex);
-        }
-    }
-
-    public void OpenSettings()
-    {
-        try
-        {
-            if (_settingsWindow is null)
-            {
-                CreateSettingsWindow();
-                return;
-            }
-
-            ShowSettingsWindow(_settingsWindow);
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error("Failed to open settings window", ex);
-        }
-    }
-
-    public void ToggleSettingsWindow()
-    {
-        try
-        {
-            if (_settingsWindow is null)
-            {
-                CreateSettingsWindow();
-                return;
-            }
-
-            if (_settingsWindow.IsVisible && _settingsWindow.WindowState != WindowState.Minimized)
-            {
-                _settingsWindow.Close();
-                return;
-            }
-
-            ShowSettingsWindow(_settingsWindow);
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error("Failed to toggle settings window", ex);
-        }
-    }
-
-    public void PrewarmSettingsWindow()
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_settingsWindow is not null)
-            {
-                return;
-            }
-
-            try
-            {
-                EnsureSettingsWindow();
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Error("Failed to prewarm settings window", ex);
-            }
-        }, DispatcherPriority.ApplicationIdle);
-    }
-
-    private SettingsWindow EnsureSettingsWindow()
-    {
-        if (_settingsWindow is not null)
-        {
-            return _settingsWindow;
-        }
-
-        var window = new SettingsWindow(
+        return new SettingsWindow(
             _settings.Clone(),
-            ApplySettingsAsync,
-            SetLanguageAsync,
-            SetThemeAsync,
-            ToggleMonitoringAsync,
-            SaveGameRulesAsync,
-            SetSteamIntroAsync,
             this,
             _profiles,
             _audio,
             _launchers);
-
-        window.Closed += (_, _) => _settingsWindow = null;
-        _settingsWindow = window;
-        return window;
     }
-
-    private void CreateSettingsWindow()
-    {
-        var window = EnsureSettingsWindow();
-        window.ShowFromHost();
-        BringToFront(window);
-    }
-
-    private static void ShowSettingsWindow(SettingsWindow window)
-    {
-        window.ShowFromHost();
-        BringToFront(window);
-    }
-
-    private static void BringToFront(SettingsWindow window)
-    {
-        window.Activate();
-
-        var handle = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        if (handle != IntPtr.Zero && SetForegroundWindow(handle))
-        {
-            return;
-        }
-
-        window.Topmost = true;
-        window.Activate();
-        Dispatcher.UIThread.Post(() => window.Topmost = false);
-    }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetForegroundWindow(IntPtr hWnd);
 
     public async Task ApplySettingsAsync(AppSettings settings, bool autostart)
     {
@@ -424,21 +232,23 @@ public sealed class AppHost : IEngineStatusProvider
 
         _profiles.UnlockDesktopProfile();
 
-        if (_settingsWindow is not null)
+        var settingsWindow = _windowManager?.Current;
+        if (settingsWindow is not null)
         {
             try
             {
-                await _settingsWindow.FlushPendingAutoSaveAsync().ConfigureAwait(true);
+                await settingsWindow.FlushPendingAutoSaveAsync().ConfigureAwait(true);
             }
             catch (Exception ex)
             {
                 AppLogger.Error("Failed to flush pending settings before exit", ex);
             }
 
-            _settingsWindow.CloseForShutdown();
+            settingsWindow.CloseForShutdown();
         }
 
         _launcherUpdater?.Dispose();
+        _singleInstance?.Dispose();
         _tray?.Dispose();
         AppLogger.Flush(TimeSpan.FromSeconds(2));
         _desktop.Shutdown();

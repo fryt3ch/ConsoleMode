@@ -1,5 +1,5 @@
 <Window
-    x:Class="ConsoleMode.Views.SettingsWindow"
+    x:Class="ConsoleMode.UI.Views.SettingsWindow"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:loc="using:ConsoleMode.Localization"
@@ -7,7 +7,7 @@
     xmlns:display="using:ConsoleMode.Features.Display.Models"
     xmlns:launchers="using:ConsoleMode.Features.Launchers"
     xmlns:services="using:ConsoleMode.Services"
-    xmlns:views="using:ConsoleMode.Views"
+    xmlns:controls="using:ConsoleMode.UI.Controls"
     Title="{Binding [WindowTitle], Source={x:Static loc:Localizer.Instance}}"
     Width="1000" Height="820"
     MinWidth="820" MinHeight="600"
@@ -440,7 +440,7 @@
                                                      PlaceholderText="{Binding [ProfileNamePlaceholder], Source={x:Static loc:Localizer.Instance}}" />
                                         </StackPanel>
 
-                                        <views:DisplayLayoutEditor x:Name="LayoutEditor" />
+                                        <controls:DisplayLayoutEditor x:Name="LayoutEditor" />
 
                                         <Border Height="1" Background="{DynamicResource SeparatorBrush}" />
 

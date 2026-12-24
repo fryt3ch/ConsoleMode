@@ -5,7 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using ConsoleMode.Localization;
 
-namespace ConsoleMode.Views;
+namespace ConsoleMode.UI.Dialogs;
 
 public sealed partial class DisplayApplyConfirmationWindow : Window
 {

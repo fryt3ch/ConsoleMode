@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using ConsoleMode.Hosting;
 using ConsoleMode.Localization;
 
 namespace ConsoleMode.UI.Tray;

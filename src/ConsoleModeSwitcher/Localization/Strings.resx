@@ -148,6 +148,8 @@
   <data name="StatusLabel" xml:space="preserve"><value>Status</value></data>
   <data name="Enabled" xml:space="preserve"><value>On</value></data>
   <data name="Disabled" xml:space="preserve"><value>Off</value></data>
+  <data name="TrayTooltipClick" xml:space="preserve"><value>Left click: show/hide settings</value></data>
+  <data name="TrayTooltipDoubleClick" xml:space="preserve"><value>Double click: toggle monitoring</value></data>
   <data name="ModeConsole" xml:space="preserve"><value>Console Mode</value></data>
   <data name="ModeDesktop" xml:space="preserve"><value>Desktop Mode</value></data>
   <data name="StatusGame" xml:space="preserve"><value>Game: {0}</value></data>

@@ -148,6 +148,8 @@
   <data name="StatusLabel" xml:space="preserve"><value>Статус</value></data>
   <data name="Enabled" xml:space="preserve"><value>Включено</value></data>
   <data name="Disabled" xml:space="preserve"><value>Выключено</value></data>
+  <data name="TrayTooltipClick" xml:space="preserve"><value>ЛКМ: показать/скрыть настройки</value></data>
+  <data name="TrayTooltipDoubleClick" xml:space="preserve"><value>Двойной клик: переключить мониторинг</value></data>
   <data name="ModeConsole" xml:space="preserve"><value>Режим консоли</value></data>
   <data name="ModeDesktop" xml:space="preserve"><value>Режим рабочего стола</value></data>
   <data name="StatusGame" xml:space="preserve"><value>Игра: {0}</value></data>

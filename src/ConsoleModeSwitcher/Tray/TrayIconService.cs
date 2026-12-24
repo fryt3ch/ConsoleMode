@@ -9,6 +9,7 @@ public sealed class TrayIconService : IDisposable
     private const int CommandMode = 2;
     private const int CommandSettings = 3;
     private const int CommandExit = 4;
+    private const int MaxTooltipLength = 127;
 
     private readonly AppHost _host;
     private readonly Win32TrayIcon _icon = new();
@@ -22,6 +23,7 @@ public sealed class TrayIconService : IDisposable
         _lastState = engine.CurrentState;
 
         _icon.LeftClicked += OnLeftClicked;
+        _icon.DoubleClicked += OnDoubleClicked;
         _icon.CommandInvoked += OnCommandInvoked;
         _icon.MenuFactory = BuildMenu;
     }
@@ -55,6 +57,7 @@ public sealed class TrayIconService : IDisposable
         Localizer.Instance.LanguageChanged -= OnLanguageChanged;
 
         _icon.LeftClicked -= OnLeftClicked;
+        _icon.DoubleClicked -= OnDoubleClicked;
         _icon.CommandInvoked -= OnCommandInvoked;
         _icon.Dispose();
     }
@@ -62,6 +65,11 @@ public sealed class TrayIconService : IDisposable
     private void OnLeftClicked()
     {
         Dispatcher.UIThread.Post(_host.ToggleSettingsWindow);
+    }
+
+    private void OnDoubleClicked()
+    {
+        Dispatcher.UIThread.Post(() => _ = _host.ToggleMonitoringAsync());
     }
 
     private void OnCommandInvoked(int commandId)
@@ -122,6 +130,44 @@ public sealed class TrayIconService : IDisposable
                     ? loc["ModeConsole"]
                     : loc["ModeDesktop"];
 
-        return $"{loc["AppName"]}{Environment.NewLine}{status}";
+        var newLine = Environment.NewLine;
+        var appName = loc["AppName"];
+        var clickHint = loc["TrayTooltipClick"];
+        var doubleClickHint = loc["TrayTooltipDoubleClick"];
+        var fixedLength = appName.Length + clickHint.Length + doubleClickHint.Length + (newLine.Length * 4);
+        var statusBudget = MaxTooltipLength - fixedLength;
+
+        if (statusBudget <= 0)
+        {
+            return TruncateWithEllipsis($"{appName} {status}", MaxTooltipLength);
+        }
+
+        return string.Join(
+            newLine,
+            appName,
+            TruncateWithEllipsis(status, statusBudget),
+            string.Empty,
+            clickHint,
+            doubleClickHint);
+    }
+
+    private static string TruncateWithEllipsis(string text, int maxLength)
+    {
+        if (maxLength <= 0)
+        {
+            return string.Empty;
+        }
+
+        if (text.Length <= maxLength)
+        {
+            return text;
+        }
+
+        if (maxLength == 1)
+        {
+            return "…";
+        }
+
+        return text[..(maxLength - 1)] + "…";
     }
 }

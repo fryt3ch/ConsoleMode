@@ -8,7 +8,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$InstallerSha256,
 
-    [string]$RepositoryUrl = 'https://github.com/fryt3ch/ConsoleModeSwitcher-win',
+    [string]$RepositoryUrl = 'https://github.com/fryt3ch/ConsoleMode',
 
     [string]$OutputDir = 'winget-manifests'
 )

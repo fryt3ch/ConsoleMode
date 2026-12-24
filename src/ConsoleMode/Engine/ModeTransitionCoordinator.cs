@@ -1,3 +1,4 @@
+using ConsoleMode.Features.Audio;
 using ConsoleMode.Features.Display.Profiles;
 using ConsoleMode.Features.Tv;
 
@@ -7,14 +8,16 @@ internal sealed class ModeTransitionCoordinator
 {
     private readonly ProfileStore _profiles;
     private readonly TvController _tv;
+    private readonly AudioSessionService _audio;
 
     private DisplayProfileFile? _desktopProfileSnapshot;
     private bool _consoleProfileMissingWarned;
 
-    public ModeTransitionCoordinator(ProfileStore profiles, TvController tv)
+    public ModeTransitionCoordinator(ProfileStore profiles, TvController tv, AudioSessionService audio)
     {
         _profiles = profiles;
         _tv = tv;
+        _audio = audio;
     }
 
     public void Reset()
@@ -70,7 +73,7 @@ internal sealed class ModeTransitionCoordinator
             return false;
         }
 
-        AudioSwitchService.BeginSession();
+        _audio.BeginSession();
         await _tv.TurnOnForConsoleAsync(settings, cancellationToken).ConfigureAwait(false);
 
         var consoleProfileName = ProfileDisplayName(settings.ConsoleMode);
@@ -119,7 +122,7 @@ internal sealed class ModeTransitionCoordinator
             AppLogger.Warn($"Failed to apply desktop profile '{desktopProfileName}': {desktopProfileError}");
         }
 
-        AudioSwitchService.EndSession();
+        _audio.EndSession();
         await DelayAsync(1000, cancellationToken).ConfigureAwait(false);
     }
 

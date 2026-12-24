@@ -1,4 +1,6 @@
-namespace ConsoleMode.Services;
+using ConsoleMode.Features.Launchers.Playnite;
+
+namespace ConsoleMode.Features.Launchers;
 
 public sealed class LauncherSnapshotUpdater : IDisposable
 {
@@ -6,12 +8,14 @@ public sealed class LauncherSnapshotUpdater : IDisposable
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(10);
 
     private readonly CancellationTokenSource _cts = new();
+    private readonly LauncherRegistry _launchers;
     private readonly Func<string> _playnitePathProvider;
     private Task? _loopTask;
     private bool _disposed;
 
-    public LauncherSnapshotUpdater(Func<string> playnitePathProvider)
+    public LauncherSnapshotUpdater(LauncherRegistry launchers, Func<string> playnitePathProvider)
     {
+        _launchers = launchers;
         _playnitePathProvider = playnitePathProvider;
     }
 
@@ -67,7 +71,7 @@ public sealed class LauncherSnapshotUpdater : IDisposable
     {
         try
         {
-            await Task.Run(() => SteamGameScanner.ScanCached(), token).ConfigureAwait(false);
+            await Task.Run(() => _launchers.Steam.ScanCached(), token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -90,7 +94,7 @@ public sealed class LauncherSnapshotUpdater : IDisposable
                 PlaynitePath = _playnitePathProvider() ?? string.Empty,
             };
 
-            await Task.Run(() => PlayniteGameScanner.ScanLibrary(settings), token).ConfigureAwait(false);
+            await Task.Run(() => _launchers.Playnite.ScanLibrary(settings), token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

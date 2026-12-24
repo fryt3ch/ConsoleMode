@@ -1,4 +1,4 @@
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Features.Launchers.Playnite;
 
 public static class PlayniteExitModes
 {

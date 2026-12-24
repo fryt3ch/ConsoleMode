@@ -1,11 +1,5 @@
 namespace ConsoleMode.Features.Display.Models;
 
-public sealed class AudioEndpointRef
-{
-    public string Id { get; set; } = string.Empty;
-    public string Name { get; set; } = string.Empty;
-}
-
 public sealed class MonitorProfileFile
 {
     public int Version { get; set; } = 3;

@@ -1,51 +1,10 @@
 using System.Runtime.InteropServices;
+using static ConsoleMode.UI.Tray.Win32TrayInterop;
 
-namespace ConsoleMode.Tray;
-
-internal readonly record struct Win32TrayMenuEntry(
-    string Text,
-    int CommandId,
-    bool IsChecked = false,
-    bool IsSeparator = false,
-    bool IsEnabled = true);
+namespace ConsoleMode.UI.Tray;
 
 internal sealed class Win32TrayIcon : IDisposable
 {
-    private const uint NIM_ADD = 0;
-    private const uint NIM_MODIFY = 1;
-    private const uint NIM_DELETE = 2;
-
-    private const uint NIF_MESSAGE = 0x1;
-    private const uint NIF_ICON = 0x2;
-    private const uint NIF_TIP = 0x4;
-    private const uint NIF_SHOWTIP = 0x80;
-
-    private const uint WM_APP = 0x8000;
-    private const uint WM_TRAYICON = WM_APP + 1;
-    private const uint WM_LBUTTONDOWN = 0x0201;
-    private const uint WM_LBUTTONUP = 0x0202;
-    private const uint WM_LBUTTONDBLCLK = 0x0203;
-    private const uint WM_RBUTTONDOWN = 0x0204;
-    private const uint WM_RBUTTONUP = 0x0205;
-    private const uint WM_MBUTTONDOWN = 0x0207;
-    private const uint WM_MBUTTONUP = 0x0208;
-    private const uint WM_MBUTTONDBLCLK = 0x0209;
-    private const uint WM_NULL = 0x0000;
-
-    private const uint MF_STRING = 0x0;
-    private const uint MF_SEPARATOR = 0x800;
-    private const uint MF_CHECKED = 0x8;
-    private const uint MF_GRAYED = 0x1;
-
-    private const uint TPM_RIGHTBUTTON = 0x2;
-    private const uint TPM_RIGHTALIGN = 0x8;
-    private const uint TPM_BOTTOMALIGN = 0x20;
-    private const uint TPM_NONOTIFY = 0x80;
-    private const uint TPM_RETURNCMD = 0x100;
-
-    private const uint NID_ID = 1;
-    private const int IDI_APPLICATION = 32512;
-
     private readonly WndProcDelegate _wndProcDelegate;
 
     private IntPtr _hWnd;
@@ -399,56 +358,11 @@ internal sealed class Win32TrayIcon : IDisposable
             return;
         }
 
-        var hMenu = CreatePopupMenu();
-        if (hMenu == IntPtr.Zero)
-        {
-            return;
-        }
+        _menuVisible = true;
 
         try
         {
-            foreach (var entry in entries)
-            {
-                if (entry.IsSeparator)
-                {
-                    _ = AppendMenuW(hMenu, MF_SEPARATOR, UIntPtr.Zero, null);
-                    continue;
-                }
-
-                var flags = MF_STRING;
-
-                if (entry.IsChecked)
-                {
-                    flags |= MF_CHECKED;
-                }
-
-                if (!entry.IsEnabled)
-                {
-                    flags |= MF_GRAYED;
-                }
-
-                _ = AppendMenuW(
-                    hMenu,
-                    flags,
-                    new UIntPtr((uint)entry.CommandId),
-                    entry.Text);
-            }
-
-            var (x, y) = GetMenuAnchor();
-
-            _ = SetForegroundWindow(_hWnd);
-            _menuVisible = true;
-
-            var command = TrackPopupMenuEx(
-                hMenu,
-                TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTALIGN | TPM_BOTTOMALIGN,
-                x,
-                y,
-                _hWnd,
-                IntPtr.Zero);
-
-            _ = PostMessageW(_hWnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
-
+            var command = Win32TrayMenu.Show(_hWnd, entries);
             if (command != 0)
             {
                 CommandInvoked?.Invoke(command);
@@ -457,29 +371,7 @@ internal sealed class Win32TrayIcon : IDisposable
         finally
         {
             _menuVisible = false;
-            _ = DestroyMenu(hMenu);
         }
-    }
-
-    private (int X, int Y) GetMenuAnchor()
-    {
-        var identifier = new NOTIFYICONIDENTIFIER
-        {
-            cbSize = (uint)Marshal.SizeOf<NOTIFYICONIDENTIFIER>(),
-            hWnd = _hWnd,
-            uID = NID_ID,
-        };
-
-        if (Shell_NotifyIconGetRect(ref identifier, out var rect) == 0 &&
-            rect.Right > rect.Left &&
-            rect.Bottom > rect.Top)
-        {
-            return (rect.Right, rect.Top);
-        }
-
-        return GetCursorPos(out var point)
-            ? (point.X, point.Y)
-            : (0, 0);
     }
 
     private static string TruncateTooltip(string? text)
@@ -491,174 +383,4 @@ internal sealed class Win32TrayIcon : IDisposable
 
         return text.Length <= 127 ? text : text[..127];
     }
-
-    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-    private delegate IntPtr WndProcDelegate(
-        IntPtr hWnd,
-        uint msg,
-        IntPtr wParam,
-        IntPtr lParam);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct WNDCLASSEX
-    {
-        public uint cbSize;
-        public uint style;
-        public IntPtr lpfnWndProc;
-        public int cbClsExtra;
-        public int cbWndExtra;
-        public IntPtr hInstance;
-        public IntPtr hIcon;
-        public IntPtr hCursor;
-        public IntPtr hbrBackground;
-        public string? lpszMenuName;
-        public string? lpszClassName;
-        public IntPtr hIconSm;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct NOTIFYICONDATAW
-    {
-        public uint cbSize;
-        public IntPtr hWnd;
-        public uint uID;
-        public uint uFlags;
-        public uint uCallbackMessage;
-        public IntPtr hIcon;
-
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-        public string szTip;
-
-        public uint dwState;
-        public uint dwStateMask;
-
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
-        public string szInfo;
-
-        public uint uTimeoutOrVersion;
-
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
-        public string szInfoTitle;
-
-        public uint dwInfoFlags;
-        public Guid guidItem;
-        public IntPtr hBalloonIcon;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NOTIFYICONIDENTIFIER
-    {
-        public uint cbSize;
-        public IntPtr hWnd;
-        public uint uID;
-        public Guid guidItem;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RECT
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "Shell_NotifyIconW", SetLastError = true)]
-    private static extern bool Shell_NotifyIconW(uint dwMessage, ref NOTIFYICONDATAW lpData);
-
-    [DllImport("shell32.dll")]
-    private static extern int Shell_NotifyIconGetRect(
-        ref NOTIFYICONIDENTIFIER identifier,
-        out RECT iconLocation);
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "ExtractIconExW")]
-    private static extern uint ExtractIconExW(
-        string lpszFile,
-        int nIconIndex,
-        IntPtr[]? phiconLarge,
-        IntPtr[]? phiconSmall,
-        uint nIcons);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegisterClassExW", SetLastError = true)]
-    private static extern ushort RegisterClassExW(ref WNDCLASSEX lpwcx);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "UnregisterClassW", SetLastError = true)]
-    private static extern bool UnregisterClassW(string lpClassName, IntPtr hInstance);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "CreateWindowExW", SetLastError = true)]
-    private static extern IntPtr CreateWindowExW(
-        uint dwExStyle,
-        string lpClassName,
-        string lpWindowName,
-        uint dwStyle,
-        int x,
-        int y,
-        int nWidth,
-        int nHeight,
-        IntPtr hWndParent,
-        IntPtr hMenu,
-        IntPtr hInstance,
-        IntPtr lpParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "DefWindowProcW")]
-    private static extern IntPtr DefWindowProcW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool DestroyWindow(IntPtr hWnd);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegisterWindowMessageW")]
-    private static extern uint RegisterWindowMessageW(string lpString);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr LoadIconW(IntPtr hInstance, IntPtr lpIconName);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr hIcon);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    private static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out POINT lpPoint);
-
-    [DllImport("user32.dll", EntryPoint = "CreatePopupMenu")]
-    private static extern IntPtr CreatePopupMenu();
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "AppendMenuW", SetLastError = true)]
-    private static extern bool AppendMenuW(
-        IntPtr hMenu,
-        uint uFlags,
-        UIntPtr uIDNewItem,
-        string? lpNewItem);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyMenu(IntPtr hMenu);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "TrackPopupMenuEx")]
-    private static extern int TrackPopupMenuEx(
-        IntPtr hMenu,
-        uint uFlags,
-        int x,
-        int y,
-        IntPtr hWnd,
-        IntPtr lptpm);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetModuleHandleW")]
-    private static extern IntPtr GetModuleHandleW(string? lpModuleName);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDoubleClickTime();
-
-    [DllImport("user32.dll")]
-    private static extern bool EndMenu();
 }

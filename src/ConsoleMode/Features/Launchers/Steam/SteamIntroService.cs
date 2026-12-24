@@ -1,17 +1,25 @@
 using ConsoleMode.Infrastructure;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Features.Launchers.Steam;
 
-public static class SteamIntroService
+public sealed class SteamIntroService
 {
     private const string IntroResourceName = "ConsoleMode.Assets.bigpicture_startup_blank.webm";
     private const string IntroFileName = "bigpicture_startup.webm";
 
-    private static readonly string StateDirectory = Path.Combine(AppPaths.Root, "steam-intro");
-    private static readonly string BackupPath = Path.Combine(StateDirectory, "original.webm");
-    private static readonly string LegacyMarkerPath = Path.Combine(StateDirectory, "active.marker");
+    private readonly SteamGameScanner _scanner;
+    private readonly string _stateDirectory = Path.Combine(AppPaths.Root, "steam-intro");
+    private readonly string _backupPath;
+    private readonly string _legacyMarkerPath;
 
-    public static bool TrySetEnabled(bool enabled, out string? errorKey)
+    public SteamIntroService(SteamGameScanner scanner)
+    {
+        _scanner = scanner;
+        _backupPath = Path.Combine(_stateDirectory, "original.webm");
+        _legacyMarkerPath = Path.Combine(_stateDirectory, "active.marker");
+    }
+
+    public bool TrySetEnabled(bool enabled, out string? errorKey)
     {
         errorKey = null;
 
@@ -22,7 +30,7 @@ public static class SteamIntroService
             var targetPath = GetTargetPath();
             if (targetPath is null)
             {
-                if (!enabled && !File.Exists(BackupPath))
+                if (!enabled && !File.Exists(_backupPath))
                 {
                     return true;
                 }
@@ -43,9 +51,9 @@ public static class SteamIntroService
         }
     }
 
-    public static bool IsSteamRunning() => ProcessProbe.IsSteamRunning();
+    
 
-    public static void ApplyStartupState(bool enabled)
+    public void ApplyStartupState(bool enabled)
     {
         try
         {
@@ -60,7 +68,7 @@ public static class SteamIntroService
         }
     }
 
-    private static bool TryEnable(string targetPath, out string? errorKey)
+    private bool TryEnable(string targetPath, out string? errorKey)
     {
         errorKey = null;
 
@@ -75,8 +83,8 @@ public static class SteamIntroService
 
             if (File.Exists(targetPath) && !FilesEqual(targetPath, blankIntro))
             {
-                Directory.CreateDirectory(StateDirectory);
-                File.Copy(targetPath, BackupPath, overwrite: true);
+                Directory.CreateDirectory(_stateDirectory);
+                File.Copy(targetPath, _backupPath, overwrite: true);
             }
 
             var directory = Path.GetDirectoryName(targetPath);
@@ -97,7 +105,7 @@ public static class SteamIntroService
         }
     }
 
-    private static bool TryDisable(string targetPath, out string? errorKey)
+    private bool TryDisable(string targetPath, out string? errorKey)
     {
         errorKey = null;
 
@@ -110,11 +118,11 @@ public static class SteamIntroService
                 return false;
             }
 
-            if (File.Exists(BackupPath))
+            if (File.Exists(_backupPath))
             {
                 if (File.Exists(targetPath) && !FilesEqual(targetPath, blankIntro))
                 {
-                    File.Delete(BackupPath);
+                    File.Delete(_backupPath);
                     AppLogger.Info("Steam Big Picture intro was changed externally; keeping it.");
                     return true;
                 }
@@ -126,9 +134,9 @@ public static class SteamIntroService
                 }
 
                 var tempPath = targetPath + ".tmp";
-                File.Copy(BackupPath, tempPath, overwrite: true);
+                File.Copy(_backupPath, tempPath, overwrite: true);
                 File.Move(tempPath, targetPath, overwrite: true);
-                File.Delete(BackupPath);
+                File.Delete(_backupPath);
 
                 AppLogger.Info("Original Steam Big Picture intro restored.");
                 return true;
@@ -151,9 +159,9 @@ public static class SteamIntroService
         }
     }
 
-    private static string? GetTargetPath()
+    private string? GetTargetPath()
     {
-        var steamPath = SteamGameScanner.GetSteamPath();
+        var steamPath = _scanner.GetSteamPath();
         if (string.IsNullOrWhiteSpace(steamPath) || !Directory.Exists(steamPath))
         {
             return null;
@@ -167,13 +175,13 @@ public static class SteamIntroService
             IntroFileName);
     }
 
-    private static void RemoveLegacyMarker()
+    private void RemoveLegacyMarker()
     {
         try
         {
-            if (File.Exists(LegacyMarkerPath))
+            if (File.Exists(_legacyMarkerPath))
             {
-                File.Delete(LegacyMarkerPath);
+                File.Delete(_legacyMarkerPath);
             }
         }
         catch (Exception ex)

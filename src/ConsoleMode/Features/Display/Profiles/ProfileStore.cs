@@ -11,14 +11,16 @@ public sealed class ProfileStore
     private readonly ProfileSummaryFormatter _summaryFormatter;
     private readonly DesktopProfileManager _desktopManager;
     private readonly LegacyProfileMigrator _legacyMigrator;
+    private readonly AudioSessionService _audio;
 
-    public ProfileStore(string? profilesDirectory = null)
+    public ProfileStore(string? profilesDirectory = null, AudioSessionService? audio = null)
     {
         ProfilesDirectory = profilesDirectory ?? AppPaths.ProfilesDir;
         _index = new ProfileIndex(ProfilesDirectory);
         _summaryFormatter = new ProfileSummaryFormatter();
         _desktopManager = new DesktopProfileManager(this);
         _legacyMigrator = new LegacyProfileMigrator(this);
+        _audio = audio ?? new AudioSessionService();
     }
 
     internal string ProfilesDirectory { get; }
@@ -252,7 +254,7 @@ public sealed class ProfileStore
         return true;
     }
 
-    private static bool TryApplyMonitorProfile(MonitorProfileFile profile, out string? errorKey)
+    private bool TryApplyMonitorProfile(MonitorProfileFile profile, out string? errorKey)
     {
         errorKey = null;
 
@@ -263,7 +265,7 @@ public sealed class ProfileStore
             return false;
         }
 
-        AudioSwitchService.ApplyProfile(profile.AudioDevice, profile.AudioBlacklist);
+        _audio.ApplyProfile(profile.AudioDevice, profile.AudioBlacklist);
         return true;
     }
 

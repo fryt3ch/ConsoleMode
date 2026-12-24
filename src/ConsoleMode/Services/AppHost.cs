@@ -1,9 +1,10 @@
 using System.Runtime.InteropServices;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
+using ConsoleMode.Features.Audio;
 using ConsoleMode.Features.Display.Profiles;
 using ConsoleMode.Localization;
-using ConsoleMode.Tray;
+using ConsoleMode.UI.Tray;
 using ConsoleMode.Views;
 
 namespace ConsoleMode.Services;
@@ -13,7 +14,10 @@ public sealed class AppHost : IEngineStatusProvider
     private readonly IClassicDesktopStyleApplicationLifetime _desktop;
 
     private AppSettings _settings = new();
+    private AudioSessionService _audio = null!;
     private ProfileStore _profiles = null!;
+    private LauncherRegistry _launchers = null!;
+    private SteamIntroService _steamIntro = null!;
     private ConsoleModeEngine? _engine;
     private TrayIconService? _tray;
     private SettingsWindow? _settingsWindow;
@@ -52,10 +56,17 @@ public sealed class AppHost : IEngineStatusProvider
         ThemeService.Apply(_settings.Theme);
         AppLogger.Info($"UI language: {Localizer.Instance.Language}, theme: {_settings.Theme}.");
 
-        var startupSettings = _settings.Clone();
-        _ = Task.Run(() => SteamIntroService.ApplyStartupState(startupSettings.DisableBigPictureIntro));
+        _audio = new AudioSessionService();
+        _profiles = new ProfileStore(audio: _audio);
 
-        _profiles = new ProfileStore();
+        var steamScanner = new SteamGameScanner();
+        var playniteScanner = new PlayniteGameScanner();
+        _launchers = new LauncherRegistry(steamScanner, playniteScanner);
+        _steamIntro = new SteamIntroService(steamScanner);
+
+        var startupSettings = _settings.Clone();
+        _ = Task.Run(() => _steamIntro.ApplyStartupState(startupSettings.DisableBigPictureIntro));
+
         _profiles.MigrateLegacyProfiles();
 
         var settingsChanged = _profiles.EnsureDesktopProfile(_settings);
@@ -92,7 +103,7 @@ public sealed class AppHost : IEngineStatusProvider
             });
         }
 
-        _engine = new ConsoleModeEngine(_settings, _settings.GameProfiles, _profiles);
+        _engine = new ConsoleModeEngine(_settings, _settings.GameProfiles, _profiles, _audio, _launchers);
         _engine.StateChanged += OnEngineStateChanged;
 
         _tray = new TrayIconService(_engine, this);
@@ -101,7 +112,7 @@ public sealed class AppHost : IEngineStatusProvider
         _engine.Start();
         StartActivationListener();
 
-        _launcherUpdater = new LauncherSnapshotUpdater(() => _settings.PlaynitePath);
+        _launcherUpdater = new LauncherSnapshotUpdater(_launchers, () => _settings.PlaynitePath);
         _launcherUpdater.Start();
 
         AppLogger.Info("Console Mode started.");
@@ -216,7 +227,9 @@ public sealed class AppHost : IEngineStatusProvider
             SaveGameRulesAsync,
             SetSteamIntroAsync,
             this,
-            _profiles);
+            _profiles,
+            _audio,
+            _launchers);
 
         window.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow = window;
@@ -307,16 +320,16 @@ public sealed class AppHost : IEngineStatusProvider
         AppLogger.Info("Settings applied.");
     }
 
-    private static void ApplyLauncherStartupState(AppSettings settings)
+    private void ApplyLauncherStartupState(AppSettings settings)
     {
-        _ = Task.Run(() => SteamIntroService.ApplyStartupState(settings.DisableBigPictureIntro));
+        _ = Task.Run(() => _steamIntro.ApplyStartupState(settings.DisableBigPictureIntro));
     }
 
     public Task<string?> SetSteamIntroAsync(bool enabled)
     {
         return Task.Run(() =>
         {
-            if (SteamIntroService.TrySetEnabled(enabled, out var errorKey))
+            if (_steamIntro.TrySetEnabled(enabled, out var errorKey))
             {
                 return (string?)null;
             }

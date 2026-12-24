@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Features.Launchers.Playnite;
 
 public sealed class PlayniteGameCacheFile
 {

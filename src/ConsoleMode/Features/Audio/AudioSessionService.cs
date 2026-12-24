@@ -1,44 +1,50 @@
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Features.Audio;
 
-public static class AudioSwitchService
+public sealed class AudioSessionService
 {
-    private static readonly object Gate = new();
+    private readonly object _gate = new();
+    private readonly IAudioDeviceGateway _deviceGateway;
+    private readonly AudioDeviceTracker _tracker = new();
 
-    private static readonly HashSet<string> KnownActiveIds = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly Dictionary<string, DateTime> NewlyActiveIds = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly TimeSpan NewDeviceWindow = TimeSpan.FromSeconds(10);
+    private AudioEndpointRef? _pendingTarget;
+    private HashSet<string>? _pendingBlacklist;
+    private bool _pendingLogged;
+    private AudioEndpointRef? _sessionSnapshot;
+    private bool _switchedThisSession;
+    private AudioEndpointRef? _protectedDevice;
+    private bool _restoreAttemptLogged;
 
-    private static AudioEndpointRef? _pendingTarget;
-    private static HashSet<string>? _pendingBlacklist;
-    private static bool _pendingLogged;
-    private static AudioEndpointRef? _sessionSnapshot;
-    private static bool _switchedThisSession;
-    private static AudioEndpointRef? _protectedDevice;
-    private static bool _restoreAttemptLogged;
-    private static bool _trackingInitialized;
-
-    public static IReadOnlyList<AudioDeviceInfo> GetDevices() =>
-        AudioDeviceNative.EnumerateRenderDevices();
-
-    public static AudioEndpointRef? GetDefaultOutput() =>
-        AudioDeviceNative.GetDefaultOutput();
-
-    public static void BeginSession()
+    public AudioSessionService() : this(new AudioDeviceGateway())
     {
-        lock (Gate)
+    }
+
+    internal AudioSessionService(IAudioDeviceGateway deviceGateway)
+    {
+        _deviceGateway = deviceGateway;
+    }
+
+    public IReadOnlyList<AudioDeviceInfo> GetDevices() =>
+        _deviceGateway.EnumerateRenderDevices();
+
+    public AudioEndpointRef? GetDefaultOutput() =>
+        _deviceGateway.GetDefaultOutput();
+
+    public void BeginSession()
+    {
+        lock (_gate)
         {
-            _sessionSnapshot = AudioDeviceNative.GetDefaultOutput();
+            _sessionSnapshot = _deviceGateway.GetDefaultOutput();
             _switchedThisSession = false;
             ClearPendingLocked();
             ResetTrackingLocked();
         }
     }
 
-    public static void EndSession()
+    public void EndSession()
     {
         AudioEndpointRef? restore = null;
 
-        lock (Gate)
+        lock (_gate)
         {
             if (_switchedThisSession && _sessionSnapshot is not null)
             {
@@ -57,27 +63,27 @@ public static class AudioSwitchService
         }
     }
 
-    public static void ApplyProfile(AudioEndpointRef? target, IReadOnlyList<AudioEndpointRef>? blacklist)
+    public void ApplyProfile(AudioEndpointRef? target, IReadOnlyList<AudioEndpointRef>? blacklist)
     {
-        lock (Gate)
+        lock (_gate)
         {
             ApplyProfileLocked(target, blacklist);
         }
     }
 
-    public static void ProcessPending()
+    public void ProcessPending()
     {
-        lock (Gate)
+        lock (_gate)
         {
-            var devices = AudioDeviceNative.EnumerateRenderDevices();
-            SyncTrackingLocked(devices);
+            var devices = _deviceGateway.EnumerateRenderDevices();
+            _tracker.Sync(devices);
 
             if (_pendingTarget is null || _pendingBlacklist is null)
             {
                 return;
             }
 
-            var current = AudioDeviceNative.GetDefaultOutput();
+            var current = _deviceGateway.GetDefaultOutput();
 
             if (_protectedDevice is not null)
             {
@@ -101,11 +107,11 @@ public static class AudioSwitchService
                         return;
                     }
 
-                    if (NewlyActiveIds.ContainsKey(current.Id))
+                    if (_tracker.IsNewlyActive(current.Id))
                     {
-                        if (AudioDeviceNative.SetDefaultDevice(_protectedDevice.Id, out var error))
+                        if (_deviceGateway.SetDefaultDevice(_protectedDevice.Id, out var error))
                         {
-                            NewlyActiveIds.Remove(current.Id);
+                            _tracker.RemoveNewlyActive(current.Id);
                             _restoreAttemptLogged = false;
                             AppLogger.Info(
                                 $"Prevented automatic audio switch to '{DeviceName(current)}' while blacklisted '{DeviceName(_protectedDevice)}' is active.");
@@ -141,15 +147,25 @@ public static class AudioSwitchService
         }
     }
 
-    public static void ClearPending()
+    public void ClearPending()
     {
-        lock (Gate)
+        lock (_gate)
         {
             ClearPendingLocked();
         }
     }
 
-    private static void ApplyProfileLocked(
+    public bool TryRestoreDefault(AudioEndpointRef? device)
+    {
+        if (device is null || string.IsNullOrWhiteSpace(device.Id))
+        {
+            return true;
+        }
+
+        return SetDefaultSafe(device, "restore");
+    }
+
+    private void ApplyProfileLocked(
         AudioEndpointRef? target,
         IReadOnlyList<AudioEndpointRef>? blacklist)
     {
@@ -171,9 +187,9 @@ public static class AudioSwitchService
             }
         }
 
-        var devices = AudioDeviceNative.EnumerateRenderDevices();
-        SyncTrackingLocked(devices);
-        var current = AudioDeviceNative.GetDefaultOutput();
+        var devices = _deviceGateway.EnumerateRenderDevices();
+        _tracker.Sync(devices);
+        var current = _deviceGateway.GetDefaultOutput();
 
         if (current is not null && blacklistIds.Contains(current.Id))
         {
@@ -186,7 +202,7 @@ public static class AudioSwitchService
             return;
         }
 
-        if (blacklistIds.Count > 0 && current is not null && NewlyActiveIds.ContainsKey(current.Id))
+        if (blacklistIds.Count > 0 && current is not null && _tracker.IsNewlyActive(current.Id))
         {
             var candidate = PickProtectedDevice(blacklistIds, devices);
             if (candidate is not null)
@@ -196,9 +212,9 @@ public static class AudioSwitchService
                 _pendingLogged = true;
                 SetProtectedLocked(candidate);
 
-                if (AudioDeviceNative.SetDefaultDevice(candidate.Id, out var error))
+                if (_deviceGateway.SetDefaultDevice(candidate.Id, out var error))
                 {
-                    NewlyActiveIds.Remove(current.Id);
+                    _tracker.RemoveNewlyActive(current.Id);
                     AppLogger.Info(
                         $"Prevented automatic audio switch to '{DeviceName(current)}' while blacklisted '{DeviceName(candidate)}' is active.");
                 }
@@ -217,7 +233,7 @@ public static class AudioSwitchService
         ApplyTargetLocked(target, current, blacklistIds);
     }
 
-    private static void ApplyTargetLocked(
+    private void ApplyTargetLocked(
         AudioEndpointRef target,
         AudioEndpointRef? current,
         HashSet<string>? blacklist)
@@ -229,7 +245,7 @@ public static class AudioSwitchService
             return;
         }
 
-        var state = AudioDeviceNative.GetDeviceState(target.Id);
+        var state = _deviceGateway.GetDeviceState(target.Id);
         if (state != AudioDeviceState.Active)
         {
             if (!_pendingLogged)
@@ -244,7 +260,7 @@ public static class AudioSwitchService
             return;
         }
 
-        if (AudioDeviceNative.SetDefaultDevice(target.Id, out var error))
+        if (_deviceGateway.SetDefaultDevice(target.Id, out var error))
         {
             _switchedThisSession = true;
             ClearPendingLocked();
@@ -264,19 +280,9 @@ public static class AudioSwitchService
         }
     }
 
-    public static bool TryRestoreDefault(AudioEndpointRef? device)
+    private bool SetDefaultSafe(AudioEndpointRef device, string reason)
     {
-        if (device is null || string.IsNullOrWhiteSpace(device.Id))
-        {
-            return true;
-        }
-
-        return SetDefaultSafe(device, "restore");
-    }
-
-    private static bool SetDefaultSafe(AudioEndpointRef device, string reason)
-    {
-        var state = AudioDeviceNative.GetDeviceState(device.Id);
+        var state = _deviceGateway.GetDeviceState(device.Id);
         if (state != AudioDeviceState.Active)
         {
             AppLogger.Warn(
@@ -284,7 +290,7 @@ public static class AudioSwitchService
             return false;
         }
 
-        if (AudioDeviceNative.SetDefaultDevice(device.Id, out var error))
+        if (_deviceGateway.SetDefaultDevice(device.Id, out var error))
         {
             AppLogger.Info($"Audio output {reason}: '{DeviceName(device)}'.");
             return true;
@@ -294,7 +300,7 @@ public static class AudioSwitchService
         return false;
     }
 
-    private static void ClearPendingLocked()
+    private void ClearPendingLocked()
     {
         _pendingTarget = null;
         _pendingBlacklist = null;
@@ -303,7 +309,7 @@ public static class AudioSwitchService
         _restoreAttemptLogged = false;
     }
 
-    private static void SetProtectedLocked(AudioEndpointRef device)
+    private void SetProtectedLocked(AudioEndpointRef device)
     {
         if (_protectedDevice is not null && IdEquals(_protectedDevice.Id, device.Id))
         {
@@ -314,7 +320,7 @@ public static class AudioSwitchService
         _restoreAttemptLogged = false;
     }
 
-    private static AudioEndpointRef? PickProtectedDevice(
+    private AudioEndpointRef? PickProtectedDevice(
         HashSet<string> blacklistIds,
         IReadOnlyList<AudioDeviceInfo> devices)
     {
@@ -351,74 +357,14 @@ public static class AudioSwitchService
         return false;
     }
 
-    private static void ResetTrackingLocked()
+    private void ResetTrackingLocked()
     {
-        ClearTrackingLocked();
-        var devices = AudioDeviceNative.EnumerateRenderDevices();
-        foreach (var device in devices)
-        {
-            if (device.State == AudioDeviceState.Active && !string.IsNullOrWhiteSpace(device.Id))
-            {
-                KnownActiveIds.Add(device.Id);
-            }
-        }
-
-        _trackingInitialized = true;
+        _tracker.Reset(_deviceGateway.EnumerateRenderDevices());
     }
 
-    private static void ClearTrackingLocked()
+    private void ClearTrackingLocked()
     {
-        KnownActiveIds.Clear();
-        NewlyActiveIds.Clear();
-        _trackingInitialized = false;
-    }
-
-    private static void SyncTrackingLocked(IReadOnlyList<AudioDeviceInfo> devices)
-    {
-        if (!_trackingInitialized)
-        {
-            foreach (var device in devices)
-            {
-                if (device.State == AudioDeviceState.Active && !string.IsNullOrWhiteSpace(device.Id))
-                {
-                    KnownActiveIds.Add(device.Id);
-                }
-            }
-
-            _trackingInitialized = true;
-            return;
-        }
-
-        var now = DateTime.UtcNow;
-        var activeIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var device in devices)
-        {
-            if (device.State != AudioDeviceState.Active || string.IsNullOrWhiteSpace(device.Id))
-            {
-                continue;
-            }
-
-            activeIds.Add(device.Id);
-            if (KnownActiveIds.Add(device.Id))
-            {
-                NewlyActiveIds[device.Id] = now;
-            }
-        }
-
-        foreach (var id in KnownActiveIds.Where(id => !activeIds.Contains(id)).ToList())
-        {
-            KnownActiveIds.Remove(id);
-            NewlyActiveIds.Remove(id);
-        }
-
-        foreach (var id in NewlyActiveIds
-                     .Where(pair => now - pair.Value > NewDeviceWindow)
-                     .Select(pair => pair.Key)
-                     .ToList())
-        {
-            NewlyActiveIds.Remove(id);
-        }
+        _tracker.Clear();
     }
 
     private static bool IdEquals(string left, string right) =>

@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using ConsoleMode.Infrastructure;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Features.Launchers.Playnite;
 
-public sealed class PlayniteLauncherProvider : ILauncherProvider
+internal sealed class PlayniteProcessController
 {
     private static readonly string[] IgnoredProcessNames =
     [
@@ -22,147 +22,7 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
         "playnite.desktopapp",
     ];
 
-    public string Id => LauncherIds.Playnite;
-    public string DisplayName => "Playnite";
-
-    public bool RequiresFrontend(AppSettings settings) => settings.RequirePlaynite;
-
-    public bool IsRunning(AppSettings settings) => IsPlayniteRunning();
-
-    public bool IsConsoleFrontendRunning(AppSettings settings) => IsFullscreenWindowRunning();
-
-    public TimeSpan FrontendStartupGrace => TimeSpan.FromSeconds(20);
-
-    public TimeSpan FrontendCloseGrace => TimeSpan.FromSeconds(3);
-
-    public void EnterConsoleMode(AppSettings settings)
-    {
-        var exe = PlayniteLocator.GetFullscreenExe(settings);
-        if (exe is null)
-        {
-            AppLogger.Warn("Playnite installation not found - set the Playnite path in settings.");
-            return;
-        }
-
-        TryStart(exe, null, Path.GetDirectoryName(exe));
-    }
-
-    public void ExitConsoleMode(AppSettings settings)
-    {
-        var behavior = PlayniteExitModes.Normalize(settings.PlayniteExitBehavior);
-
-        if (string.Equals(behavior, PlayniteExitModes.Leave, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        if (!IsPlayniteRunning())
-        {
-            AppLogger.Info("Playnite is not running - skipping exit action.");
-            return;
-        }
-
-        if (string.Equals(behavior, PlayniteExitModes.Desktop, StringComparison.Ordinal))
-        {
-            var desktop = PlayniteLocator.GetDesktopExe(settings);
-            if (desktop is null)
-            {
-                AppLogger.Warn("Playnite Desktop executable not found - cannot switch to Desktop Mode.");
-                return;
-            }
-
-            AppLogger.Info("Switching Playnite to Desktop Mode...");
-            TryStart(desktop, null, Path.GetDirectoryName(desktop));
-            return;
-        }
-
-        AppLogger.Info("Closing Playnite...");
-        ClosePlaynite(settings);
-    }
-
-    public void CancelPending()
-    {
-    }
-
-    public LauncherScanResult ScanGames(AppSettings settings)
-    {
-        var result = PlayniteGameScanner.ScanLibrary(settings);
-        var games = result.Games
-            .Select(game => new LauncherGame(game.RuleKey, game.Name, "Playnite"))
-            .ToArray();
-
-        return new LauncherScanResult(games, result.Status, result.UpdatedUtc);
-    }
-
-    public string? GetRunningGameKey(AppSettings settings)
-    {
-        PlayniteGameScanner.RequestBackgroundRefresh(settings);
-
-        var lookup = PlayniteGameScanner.GetCachedLookup();
-        if (lookup is null || lookup.Count == 0)
-        {
-            return null;
-        }
-
-        var games = lookup.Values;
-
-        var steamAppId = SteamGameScanner.GetRunningAppId();
-        if (steamAppId > 0)
-        {
-            foreach (var game in games)
-            {
-                if (game.SteamAppId == steamAppId)
-                {
-                    return game.RuleKey;
-                }
-            }
-        }
-
-        if (!games.Any(game => game.ProcessNames.Count > 0))
-        {
-            return null;
-        }
-
-        var running = GetRunningProcessNames();
-        if (running.Count == 0)
-        {
-            return null;
-        }
-
-        foreach (var game in games)
-        {
-            foreach (var processName in game.ProcessNames)
-            {
-                if (running.Contains(processName))
-                {
-                    return game.RuleKey;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    public bool TryGetGameName(string key, AppSettings settings, out string name)
-    {
-        name = string.Empty;
-
-        if (!key.StartsWith("playnite:", StringComparison.OrdinalIgnoreCase) ||
-            !Guid.TryParse(key["playnite:".Length..], out var id))
-        {
-            return false;
-        }
-
-        if (!PlayniteGameScanner.TryGetCachedGame(id, out var game))
-        {
-            return false;
-        }
-
-        name = game.Name;
-        return true;
-    }
-
-    private static bool IsPlayniteRunning() =>
+    public bool IsPlayniteRunning() =>
         IsFullscreenProcessRunning() ||
         ProcessProbe.IsProcessRunning("Playnite.DesktopApp");
 
@@ -170,7 +30,7 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
         ProcessProbe.IsProcessRunning("Playnite.FullscreenApp") ||
         ProcessProbe.IsProcessRunning("Playnite");
 
-    private static bool IsFullscreenWindowRunning()
+    public bool IsFullscreenWindowRunning()
     {
         foreach (var name in new[] { "Playnite.FullscreenApp", "Playnite" })
         {
@@ -214,7 +74,7 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
         return false;
     }
 
-    private static void ClosePlaynite(AppSettings settings)
+    public void ClosePlaynite(AppSettings settings)
     {
         var desktop = PlayniteLocator.GetDesktopExe(settings);
         if (desktop is not null && TryStart(desktop, "--shutdown", Path.GetDirectoryName(desktop)))
@@ -281,19 +141,7 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
         }
     }
 
-    private static bool HasExited(Process process)
-    {
-        try
-        {
-            return process.HasExited;
-        }
-        catch
-        {
-            return true;
-        }
-    }
-
-    private static bool TryStart(string fileName, string? arguments, string? workingDirectory)
+    public bool TryStart(string fileName, string? arguments, string? workingDirectory)
     {
         try
         {
@@ -324,7 +172,7 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
         }
     }
 
-    private static HashSet<string> GetRunningProcessNames()
+    public HashSet<string> GetRunningProcessNames()
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var processes = Process.GetProcesses();
@@ -357,5 +205,17 @@ public sealed class PlayniteLauncherProvider : ILauncherProvider
 
         names.ExceptWith(IgnoredProcessNames);
         return names;
+    }
+
+    private static bool HasExited(Process process)
+    {
+        try
+        {
+            return process.HasExited;
+        }
+        catch
+        {
+            return true;
+        }
     }
 }

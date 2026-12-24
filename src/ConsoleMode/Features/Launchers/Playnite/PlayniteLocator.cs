@@ -1,6 +1,6 @@
 using Microsoft.Win32;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Features.Launchers.Playnite;
 
 public static class PlayniteLocator
 {

@@ -1,4 +1,7 @@
-namespace ConsoleMode.Services;
+using ConsoleMode.Features.Launchers.Playnite;
+using ConsoleMode.Features.Launchers.Steam;
+
+namespace ConsoleMode.Features.Launchers;
 
 public sealed record LauncherGame(string Key, string Name, string Source)
 {
@@ -41,15 +44,32 @@ public static class LauncherIds
     public const string Playnite = "playnite";
 }
 
-public static class LauncherRegistry
+public sealed class LauncherRegistry
 {
-    private static readonly ILauncherProvider[] Providers =
-    [
-        new SteamLauncherProvider(),
-        new PlayniteLauncherProvider(),
-    ];
+    private readonly SteamGameScanner _steam;
+    private readonly PlayniteGameScanner _playnite;
+    private readonly ILauncherProvider[] _providers;
 
-    public static IReadOnlyList<ILauncherProvider> All => Providers;
+    public LauncherRegistry(SteamGameScanner steam, PlayniteGameScanner playnite)
+    {
+        _steam = steam;
+        _playnite = playnite;
+        _providers =
+        [
+            new SteamLauncherProvider(steam),
+            new PlayniteLauncherProvider(playnite, steam),
+        ];
+
+        _steam.SnapshotChanged += OnSnapshotChanged;
+        _playnite.SnapshotChanged += OnSnapshotChanged;
+    }
+
+    public event Action? SnapshotChanged;
+
+    public IReadOnlyList<ILauncherProvider> All => _providers;
+
+    internal SteamGameScanner Steam => _steam;
+    internal PlayniteGameScanner Playnite => _playnite;
 
     public static string Normalize(string? id)
     {
@@ -59,16 +79,30 @@ public static class LauncherRegistry
         }
 
         var trimmed = id.Trim();
-        var match = Providers.FirstOrDefault(provider =>
-            string.Equals(provider.Id, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (string.Equals(trimmed, LauncherIds.Playnite, StringComparison.OrdinalIgnoreCase))
+        {
+            return LauncherIds.Playnite;
+        }
 
-        return match?.Id ?? LauncherIds.Steam;
+        return LauncherIds.Steam;
     }
 
-    public static ILauncherProvider Get(string? id)
+    public ILauncherProvider Get(string? id)
     {
         var normalized = Normalize(id);
-        return Providers.First(provider =>
+        return _providers.First(provider =>
             string.Equals(provider.Id, normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void OnSnapshotChanged()
+    {
+        try
+        {
+            SnapshotChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Launcher snapshot notification failed", ex);
+        }
     }
 }

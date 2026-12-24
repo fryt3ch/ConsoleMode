@@ -7,8 +7,11 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using ConsoleMode.Features.Audio;
 using ConsoleMode.Features.Display.Monitors;
 using ConsoleMode.Features.Display.Profiles;
+using ConsoleMode.Features.Launchers;
+using ConsoleMode.Infrastructure;
 using ConsoleMode.Localization;
 
 namespace ConsoleMode.Views;
@@ -25,6 +28,8 @@ public sealed partial class SettingsWindow : Window
     private readonly Func<bool, Task<string?>> _onSteamIntroChanged;
     private readonly IEngineStatusProvider _engineStatus;
     private readonly ProfileStore _profiles;
+    private readonly AudioSessionService _audio;
+    private readonly LauncherRegistry _launchers;
     private readonly Dictionary<string, string> _allRules;
     private readonly ConcurrentQueue<string> _logQueue = new();
     private readonly List<string> _logLines = new();
@@ -104,10 +109,14 @@ public sealed partial class SettingsWindow : Window
         Func<Dictionary<string, string>, Task> onGameRulesChanged,
         Func<bool, Task<string?>> onSteamIntroChanged,
         IEngineStatusProvider engineStatus,
-        ProfileStore profiles)
+        ProfileStore profiles,
+        AudioSessionService audio,
+        LauncherRegistry launchers)
     {
         _working = settings;
         _profiles = profiles;
+        _audio = audio;
+        _launchers = launchers;
         _allRules = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         if (settings.GameProfiles is not null)
@@ -277,8 +286,7 @@ public sealed partial class SettingsWindow : Window
         _refreshTimer.Tick += (_, _) => RefreshTimer_Tick();
         _refreshTimer.Start();
 
-        SteamGameScanner.SnapshotChanged += OnLauncherSnapshotChanged;
-        PlayniteGameScanner.SnapshotChanged += OnLauncherSnapshotChanged;
+        _launchers.SnapshotChanged += OnLauncherSnapshotChanged;
 
         UpdateWindowBackground();
         ApplyWindowChrome();
@@ -312,8 +320,7 @@ public sealed partial class SettingsWindow : Window
         _refreshTimer?.Stop();
         _refreshTimer = null;
 
-        SteamGameScanner.SnapshotChanged -= OnLauncherSnapshotChanged;
-        PlayniteGameScanner.SnapshotChanged -= OnLauncherSnapshotChanged;
+        _launchers.SnapshotChanged -= OnLauncherSnapshotChanged;
 
         _logFlushTimer?.Stop();
         _logFlushTimer = null;
@@ -1238,7 +1245,7 @@ public sealed partial class SettingsWindow : Window
 
         try
         {
-            var devices = await Task.Run(AudioSwitchService.GetDevices);
+            var devices = await Task.Run(_audio.GetDevices);
             if (_isClosed || AudioOutputCombo.IsDropDownOpen)
             {
                 return;
@@ -1786,7 +1793,7 @@ public sealed partial class SettingsWindow : Window
                 }
 
                 previousDisplay = captured;
-                previousAudio = AudioSwitchService.GetDefaultOutput();
+                previousAudio = _audio.GetDefaultOutput();
 
                 if (_profiles.TryApplyDraft(profile, out var applyError))
                 {
@@ -1855,13 +1862,13 @@ public sealed partial class SettingsWindow : Window
         _ => "ProfileApplyFailed",
     };
 
-    private static bool RevertTemporaryDisplayChange(
+    private bool RevertTemporaryDisplayChange(
         MonitorProfileFile? previousDisplay,
         AudioEndpointRef? previousAudio)
     {
         var success = true;
 
-        AudioSwitchService.ClearPending();
+        _audio.ClearPending();
 
         if (previousDisplay is null)
         {
@@ -1874,7 +1881,7 @@ public sealed partial class SettingsWindow : Window
             AppLogger.Warn($"Failed to revert the temporary display configuration ({displayError}).");
         }
 
-        if (previousAudio is not null && !AudioSwitchService.TryRestoreDefault(previousAudio))
+        if (previousAudio is not null && !_audio.TryRestoreDefault(previousAudio))
         {
             success = false;
             AppLogger.Warn("Failed to revert the audio output after cancelling the display profile apply.");
@@ -2037,7 +2044,7 @@ public sealed partial class SettingsWindow : Window
         try
         {
             var launcherId = LauncherRegistry.Normalize(_working.Launcher);
-            var provider = LauncherRegistry.Get(launcherId);
+            var provider = _launchers.Get(launcherId);
             var settingsSnapshot = _working.Clone();
 
             if (!_gamesLoaded)
@@ -2217,9 +2224,9 @@ public sealed partial class SettingsWindow : Window
         return new RuleBuildResult(items, normalized);
     }
 
-    private static string ResolveGameDisplay(string key, AppSettings settings)
+    private string ResolveGameDisplay(string key, AppSettings settings)
     {
-        foreach (var provider in LauncherRegistry.All)
+        foreach (var provider in _launchers.All)
         {
             if (provider.TryGetGameName(key, settings, out var name) && !string.IsNullOrWhiteSpace(name))
             {
@@ -2335,7 +2342,7 @@ public sealed partial class SettingsWindow : Window
 
             var status = Localizer.Get(desired ? "SteamIntroEnabled" : "SteamIntroDisabled");
 
-            if (SteamIntroService.IsSteamRunning())
+            if (ProcessProbe.IsSteamRunning())
             {
                 status += " " + Localizer.Get("SteamIntroRestartRequired");
                 SetStatus(status, isError: false, duration: TimeSpan.FromSeconds(10));

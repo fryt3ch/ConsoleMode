@@ -1,7 +1,7 @@
 using Avalonia.Threading;
 using ConsoleMode.Localization;
 
-namespace ConsoleMode.Tray;
+namespace ConsoleMode.UI.Tray;
 
 public sealed class TrayIconService : IDisposable
 {

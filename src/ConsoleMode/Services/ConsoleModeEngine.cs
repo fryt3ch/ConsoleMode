@@ -1,4 +1,5 @@
 using ConsoleMode.Engine;
+using ConsoleMode.Features.Audio;
 using ConsoleMode.Features.Display.Profiles;
 using ConsoleMode.Features.Tv;
 using ConsoleMode.Infrastructure;
@@ -8,6 +9,8 @@ namespace ConsoleMode.Services;
 public sealed class ConsoleModeEngine : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly AudioSessionService _audio;
+    private readonly LauncherRegistry _launchers;
     private readonly GameProfileTracker _gameProfiles;
     private readonly FrontendWatchdog _frontendWatchdog;
     private readonly WinHoldOverride _winHoldOverride;
@@ -28,16 +31,23 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
     private EngineState _state;
     private bool _disposed;
 
-    public ConsoleModeEngine(AppSettings settings, Dictionary<string, string> rules, ProfileStore profiles)
+    public ConsoleModeEngine(
+        AppSettings settings,
+        Dictionary<string, string> rules,
+        ProfileStore profiles,
+        AudioSessionService audio,
+        LauncherRegistry launchers)
     {
         _settings = settings;
-        _launcher = LauncherRegistry.Get(settings.Launcher);
+        _audio = audio;
+        _launchers = launchers;
+        _launcher = _launchers.Get(settings.Launcher);
         _monitoringEnabled = settings.MonitoringEnabled;
 
         _gameProfiles = new GameProfileTracker(profiles);
         _frontendWatchdog = new FrontendWatchdog();
         _winHoldOverride = new WinHoldOverride();
-        _transitions = new ModeTransitionCoordinator(profiles, new TvController());
+        _transitions = new ModeTransitionCoordinator(profiles, new TvController(), audio);
         _gameProfiles.UpdateRules(rules);
 
         _state = new EngineState(_monitoringEnabled, EngineMode.Desktop, null, null);
@@ -115,7 +125,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         await StopAsync().ConfigureAwait(false);
 
         _settings = settings;
-        _launcher = LauncherRegistry.Get(settings.Launcher);
+        _launcher = _launchers.Get(settings.Launcher);
         _monitoringEnabled = settings.MonitoringEnabled;
         _mode = EngineMode.Desktop;
 
@@ -128,7 +138,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         _disconnectStart = null;
 
         _launcher.CancelPending();
-        AudioSwitchService.ClearPending();
+        _audio.ClearPending();
         _gameProfiles.UpdateRules(rules);
 
         Start();
@@ -140,7 +150,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         try
         {
             _settings = settings;
-            _launcher = LauncherRegistry.Get(settings.Launcher);
+            _launcher = _launchers.Get(settings.Launcher);
             _monitoringEnabled = settings.MonitoringEnabled;
             _transitions.ResetConsoleProfileWarning();
             _gameProfiles.UpdateRules(rules);
@@ -280,7 +290,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
 
         if (_mode == EngineMode.Console)
         {
-            AudioSwitchService.ProcessPending();
+            _audio.ProcessPending();
         }
 
         if (_winHoldOverride.Tick(_settings, _mode == EngineMode.Console))

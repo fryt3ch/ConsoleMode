@@ -1,10 +1,16 @@
 using ConsoleMode.Infrastructure;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Features.Launchers.Steam;
 
 public sealed class SteamLauncherProvider : ILauncherProvider
 {
+    private readonly SteamGameScanner _scanner;
     private CancellationTokenSource? _hideCts;
+
+    public SteamLauncherProvider(SteamGameScanner scanner)
+    {
+        _scanner = scanner;
+    }
 
     public string Id => LauncherIds.Steam;
     public string DisplayName => "Steam";
@@ -55,7 +61,7 @@ public sealed class SteamLauncherProvider : ILauncherProvider
 
     public LauncherScanResult ScanGames(AppSettings settings)
     {
-        var games = SteamGameScanner.ScanCached()
+        var games = _scanner.ScanCached()
             .Select(game => new LauncherGame(game.RuleKey, game.DisplayName, game.Source))
             .ToArray();
 
@@ -64,7 +70,7 @@ public sealed class SteamLauncherProvider : ILauncherProvider
 
     public string? GetRunningGameKey(AppSettings settings)
     {
-        var appId = SteamGameScanner.GetRunningAppId();
+        var appId = _scanner.GetRunningAppId();
         return appId == 0 ? null : $"appid:{appId}";
     }
 
@@ -78,7 +84,7 @@ public sealed class SteamLauncherProvider : ILauncherProvider
             return false;
         }
 
-        if (!SteamGameScanner.TryGetCachedGame(appId, out var game))
+        if (!_scanner.TryGetCachedGame(appId, out var game))
         {
             return false;
         }

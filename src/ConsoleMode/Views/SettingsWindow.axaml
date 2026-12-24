@@ -5,6 +5,7 @@
     xmlns:loc="using:ConsoleMode.Localization"
     xmlns:models="using:ConsoleMode.Models"
     xmlns:display="using:ConsoleMode.Features.Display.Models"
+    xmlns:launchers="using:ConsoleMode.Features.Launchers"
     xmlns:services="using:ConsoleMode.Services"
     xmlns:views="using:ConsoleMode.Views"
     Title="{Binding [WindowTitle], Source={x:Static loc:Localizer.Instance}}"
@@ -678,7 +679,7 @@
                                                   PlaceholderText="{Binding [GamePickerPlaceholder], Source={x:Static loc:Localizer.Instance}}"
                                                   ToolTip.Tip="{Binding [GamePickerTooltip], Source={x:Static loc:Localizer.Instance}}">
                                             <ComboBox.ItemTemplate>
-                                                <DataTemplate x:DataType="services:LauncherGame">
+                                                <DataTemplate x:DataType="launchers:LauncherGame">
                                                     <TextBlock Text="{Binding DisplayName}" />
                                                 </DataTemplate>
                                             </ComboBox.ItemTemplate>

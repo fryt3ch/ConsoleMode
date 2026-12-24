@@ -1,212 +1,21 @@
 using LiteDB;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Features.Launchers.Playnite;
 
-public sealed record PlayniteGame(
-    Guid Id,
-    string Name,
-    IReadOnlyList<string> ProcessNames,
-    uint? SteamAppId)
-{
-    public string RuleKey => $"playnite:{Id}";
-}
-
-public sealed record PlayniteGamesResult(
-    IReadOnlyList<PlayniteGame> Games,
-    LauncherScanStatus Status,
-    DateTime? UpdatedUtc = null);
-
-public static class PlayniteGameScanner
+internal static class PlayniteGameReader
 {
     private static readonly Guid SteamPluginId = new("cb91dfc9-b977-43bf-8e70-55f46e410fab");
-    private static readonly object ScanLock = new();
+    private static readonly string[] ActionTypeNames = ["File", "URL", "Emulator", "Script"];
+    private static readonly string[] TrackingModeNames =
+    [
+        "Default",
+        "Process",
+        "Directory",
+        "OriginalProcess",
+        "ProcessName",
+    ];
 
-    private static string? _cachedPath;
-    private static DateTime _cachedMtimeUtc;
-    private static long _cachedLength = -1;
-    private static IReadOnlyList<PlayniteGame> _cachedGames = Array.Empty<PlayniteGame>();
-    private static DateTime _cachedUpdatedUtc;
-    private static string? _lastResultPath;
-    private static DateTime _lastCheckUtc = DateTime.MinValue;
-    private static PlayniteGamesResult _lastResult = new(Array.Empty<PlayniteGame>(), LauncherScanStatus.Unavailable);
-    private static bool _lockLogged;
-    private static IReadOnlyDictionary<Guid, PlayniteGame>? _cachedLookup;
-    private static long _lastBackgroundRequestTick;
-
-    public static event Action? SnapshotChanged;
-
-    public static IReadOnlyDictionary<Guid, PlayniteGame>? GetCachedLookup()
-    {
-        return Volatile.Read(ref _cachedLookup);
-    }
-
-    public static void RequestBackgroundRefresh(AppSettings settings)
-    {
-        var now = Environment.TickCount64;
-        var previous = Interlocked.Read(ref _lastBackgroundRequestTick);
-
-        if (previous != 0 && now - previous < (long)TimeSpan.FromMinutes(10).TotalMilliseconds)
-        {
-            return;
-        }
-
-        if (Interlocked.CompareExchange(ref _lastBackgroundRequestTick, now, previous) != previous)
-        {
-            return;
-        }
-
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                ScanLibrary(settings);
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Error("Failed to refresh the Playnite library in background", ex);
-            }
-        });
-    }
-
-    public static bool TryGetCachedGame(Guid id, out PlayniteGame game)
-    {
-        var lookup = Volatile.Read(ref _cachedLookup);
-        if (lookup is not null && lookup.TryGetValue(id, out game!))
-        {
-            return true;
-        }
-
-        game = null!;
-        return false;
-    }
-
-    public static PlayniteGamesResult ScanLibrary(AppSettings settings)
-    {
-        var path = PlayniteLocator.GetLibraryDatabasePath(settings);
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            lock (ScanLock)
-            {
-                _lastResultPath = null;
-                _lastResult = new PlayniteGamesResult(Array.Empty<PlayniteGame>(), LauncherScanStatus.Unavailable);
-                ClearLookup();
-                return _lastResult;
-            }
-        }
-
-        lock (ScanLock)
-        {
-            var now = DateTime.UtcNow;
-            if (now - _lastCheckUtc < TimeSpan.FromSeconds(2) &&
-                string.Equals(_lastResultPath, path, StringComparison.OrdinalIgnoreCase))
-            {
-                return _lastResult;
-            }
-
-            _lastCheckUtc = now;
-            _lastResultPath = path;
-
-            try
-            {
-                var info = new FileInfo(path);
-                if (!info.Exists)
-                {
-                    _lastResult = new PlayniteGamesResult(Array.Empty<PlayniteGame>(), LauncherScanStatus.Unavailable);
-                    ClearLookup();
-                    return _lastResult;
-                }
-
-                if (string.Equals(_cachedPath, path, StringComparison.OrdinalIgnoreCase) &&
-                    _cachedMtimeUtc == info.LastWriteTimeUtc &&
-                    _cachedLength == info.Length)
-                {
-                    if (Volatile.Read(ref _cachedLookup) is null)
-                    {
-                        PublishLookup(_cachedGames);
-                    }
-
-                    _lastResult = new PlayniteGamesResult(_cachedGames, LauncherScanStatus.Live, _cachedUpdatedUtc);
-                    return _lastResult;
-                }
-
-                var games = ReadGames(path);
-                var updated = DateTime.UtcNow;
-                _cachedPath = path;
-                _cachedMtimeUtc = info.LastWriteTimeUtc;
-                _cachedLength = info.Length;
-                _cachedGames = games;
-                _cachedUpdatedUtc = updated;
-                _lockLogged = false;
-                PublishLookup(games);
-                PlayniteGameCacheStore.Save(path, games, updated);
-                AppLogger.Info($"Loaded {games.Count} installed Playnite game(s) from '{path}'.");
-                _lastResult = new PlayniteGamesResult(games, LauncherScanStatus.Live, updated);
-                return _lastResult;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                if (!_lockLogged)
-                {
-                    _lockLogged = true;
-                    AppLogger.Info("Playnite library is locked by Playnite; using the cached game list when available.");
-                }
-
-                return UseFallback(path, LauncherScanStatus.Locked);
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Error("Failed to read the Playnite library", ex);
-                return UseFallback(path, LauncherScanStatus.Unavailable);
-            }
-        }
-    }
-
-    private static PlayniteGamesResult UseFallback(string path, LauncherScanStatus fallbackStatus)
-    {
-        var cached = PlayniteGameCacheStore.Load(path);
-        if (cached is not null)
-        {
-            _lastResult = new PlayniteGamesResult(cached.Games, LauncherScanStatus.Cached, cached.UpdatedUtc);
-            PublishLookup(cached.Games);
-            return _lastResult;
-        }
-
-        _lastResult = new PlayniteGamesResult(Array.Empty<PlayniteGame>(), fallbackStatus);
-        ClearLookup();
-        return _lastResult;
-    }
-
-    private static void ClearLookup()
-    {
-        Volatile.Write(ref _cachedLookup, null);
-        NotifySnapshotChanged();
-    }
-
-    private static void PublishLookup(IReadOnlyList<PlayniteGame> games)
-    {
-        var lookup = new Dictionary<Guid, PlayniteGame>(games.Count);
-        foreach (var game in games)
-        {
-            lookup[game.Id] = game;
-        }
-
-        Volatile.Write(ref _cachedLookup, lookup);
-        NotifySnapshotChanged();
-    }
-
-    private static void NotifySnapshotChanged()
-    {
-        try
-        {
-            SnapshotChanged?.Invoke();
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error("Playnite snapshot notification failed", ex);
-        }
-    }
-
-    private static List<PlayniteGame> ReadGames(string dbPath)
+    public static List<PlayniteGame> ReadGames(string dbPath)
     {
         var tempPath = Path.Combine(
             Path.GetTempPath(),
@@ -265,16 +74,16 @@ public static class PlayniteGameScanner
 
     private static void CopyDatabase(string sourcePath, string targetPath)
     {
-        using var source = new System.IO.FileStream(
+        using var source = new FileStream(
             sourcePath,
-            System.IO.FileMode.Open,
-            System.IO.FileAccess.Read,
-            System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete);
-        using var target = new System.IO.FileStream(
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        using var target = new FileStream(
             targetPath,
-            System.IO.FileMode.Create,
-            System.IO.FileAccess.Write,
-            System.IO.FileShare.None);
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None);
         source.CopyTo(target);
     }
 
@@ -483,16 +292,6 @@ public static class PlayniteGameScanner
 
         return value.AsString;
     }
-
-    private static readonly string[] ActionTypeNames = ["File", "URL", "Emulator", "Script"];
-    private static readonly string[] TrackingModeNames =
-    [
-        "Default",
-        "Process",
-        "Directory",
-        "OriginalProcess",
-        "ProcessName",
-    ];
 
     private static int GetEnumInt(BsonDocument document, string key, int fallback, string[] names)
     {

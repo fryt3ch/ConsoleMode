@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Features.Launchers.Steam;
 
 public static class SteamLauncher
 {

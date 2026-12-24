@@ -1,4 +1,4 @@
-# Console Mode Switcher
+# Console Mode
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-✓-0078D6?style=flat-square&logo=windows" alt="Windows" />
@@ -33,13 +33,13 @@ The application runs in the system tray and polls controller presence in the bac
 | **Console Mode active + mapped game launched** | Loads that game's monitor profile |
 | **Mapped game exits** | Restores the console profile |
 
-On launch, Console Mode Switcher opens the Settings window and keeps running in the tray.
+On launch, Console Mode opens the Settings window and keeps running in the tray.
 Use `--hidden` to start it in the background without opening a window.
 
 ## Installation
 
 Download the self-contained release archive, extract it anywhere and run
-`ConsoleModeSwitcher.exe`. Nothing else needs to be installed — the .NET runtime and
+`ConsoleMode.exe`. Nothing else needs to be installed — the .NET runtime and
 Avalonia are bundled (no Windows App SDK required).
 
 Display profiles are managed by the app itself — no extra tools are required.
@@ -48,8 +48,8 @@ Display profiles are managed by the app itself — no extra tools are required.
 
 | Command | Behavior |
 |---------|----------|
-| `ConsoleModeSwitcher.exe` | Opens Settings and keeps running in the tray |
-| `ConsoleModeSwitcher.exe --hidden` | Starts in the tray without opening a window |
+| `ConsoleMode.exe` | Opens Settings and keeps running in the tray |
+| `ConsoleMode.exe --hidden` | Starts in the tray without opening a window |
 
 Autostart uses `--hidden`.
 
@@ -104,7 +104,7 @@ Hover over labels for short explanations — details live in tooltips to keep th
 The console display profile is assigned on the **Profiles** tab (see below). The desktop
 profile is managed by the app automatically and no longer needs to be selected.
 
-The **Data folder** button (bottom-left) opens `%APPDATA%\ConsoleModeSwitcher` in Explorer.
+The **Data folder** button (bottom-left) opens `%APPDATA%\frytech.ConsoleMode` in Explorer.
 
 ### TV Control
 <img width="1251" height="935" alt="Screenshot 2026-12-01 200426" src="https://github.com/user-attachments/assets/429fecb3-792a-43be-a781-732e1d3bde49" />
@@ -151,7 +151,7 @@ are cached incrementally; Playnite's `games.db` is re-read only when it changes)
 profiles are only applied in Console Mode.
 
 Playnite locks `games.db` while it is running, so the app keeps a persistent cache of
-installed games in `%APPDATA%\ConsoleModeSwitcher\playnite-games.json`. While Playnite is
+installed games in `%APPDATA%\frytech.ConsoleMode\playnite-games.json`. While Playnite is
 running the cached list is shown (hover the game list status for details) and refreshes
 automatically after Playnite closes. Playnite Fullscreen startup and close transitions
 use a grace period so the app does not leave Console Mode prematurely. Create the
@@ -217,11 +217,14 @@ Green status messages disappear after 3 seconds; errors stay until the next acti
 
 | Path | Purpose |
 |------|---------|
-| `%APPDATA%\ConsoleModeSwitcher\config.json` | Application settings and per-game rules |
-| `%APPDATA%\ConsoleModeSwitcher\profiles\*.json` | Display profiles |
-| `%APPDATA%\ConsoleModeSwitcher\profiles\Desktop.json` | Automatically maintained desktop profile |
-| `%APPDATA%\ConsoleModeSwitcher\playnite-games.json` | Cached Playnite game library |
-| `%APPDATA%\ConsoleModeSwitcher\logs\app.log` | Log file |
+| `%APPDATA%\frytech.ConsoleMode\config.json` | Application settings and per-game rules |
+| `%APPDATA%\frytech.ConsoleMode\profiles\*.json` | Display profiles |
+| `%APPDATA%\frytech.ConsoleMode\profiles\Desktop.json` | Automatically maintained desktop profile |
+| `%APPDATA%\frytech.ConsoleMode\playnite-games.json` | Cached Playnite game library |
+| `%APPDATA%\frytech.ConsoleMode\logs\app.log` | Log file |
+
+On first launch, data from the legacy `%APPDATA%\ConsoleModeSwitcher` folder is migrated
+automatically (settings, profiles, logs, Playnite cache and Steam intro backup).
 
 ## Creating display profiles
 
@@ -319,13 +322,13 @@ If the Guide button does not work, install the DirectX runtime or enable
 Requires the .NET 10 SDK (Windows).
 
 ```powershell
-dotnet build src/ConsoleModeSwitcher/ConsoleModeSwitcher.csproj -c Release
+dotnet build src/ConsoleMode/ConsoleMode.csproj -c Release
 ```
 
 Self-contained, trimmed distribution (users install nothing):
 
 ```powershell
-dotnet publish src/ConsoleModeSwitcher/ConsoleModeSwitcher.csproj `
+dotnet publish src/ConsoleMode/ConsoleMode.csproj `
   -c Release -r win-x64 `
   --self-contained true `
   -p:PublishSingleFile=false `

@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using ConsoleMode.Features.Display.Layout;
+using ConsoleMode.Features.Display.Monitors;
 using ConsoleMode.Localization;
 
 namespace ConsoleMode.Views;
@@ -49,7 +50,7 @@ public sealed partial class DisplayLayoutEditor : UserControl
         foreach (var item in _items)
         {
             var match = _connected.FirstOrDefault(monitor =>
-                MonitorDisplayService.IsSameMonitor(item.Monitor, monitor));
+                MonitorMatcher.IsSameMonitor(item.Monitor, monitor));
 
             if (match is null)
             {
@@ -63,7 +64,7 @@ public sealed partial class DisplayLayoutEditor : UserControl
 
         foreach (var monitor in _connected)
         {
-            if (_items.Any(item => MonitorDisplayService.IsSameMonitor(item.Monitor, monitor)))
+            if (_items.Any(item => MonitorMatcher.IsSameMonitor(item.Monitor, monitor)))
             {
                 continue;
             }
@@ -95,7 +96,7 @@ public sealed partial class DisplayLayoutEditor : UserControl
             foreach (var config in profile.Monitors ?? new List<MonitorConfigFile>())
             {
                 var match = _connected.FirstOrDefault(monitor =>
-                    MonitorDisplayService.IsSameMonitor(config.Monitor, monitor));
+                    MonitorMatcher.IsSameMonitor(config.Monitor, monitor));
 
                 if (match is not null)
                 {
@@ -145,7 +146,7 @@ public sealed partial class DisplayLayoutEditor : UserControl
 
     public void LoadCurrent()
     {
-        if (MonitorDisplayService.TryCaptureCurrent(out var draft) && draft is not null)
+        if (MonitorLayoutCapture.TryCaptureCurrent(out var draft) && draft is not null)
         {
             LoadProfile(draft);
             return;

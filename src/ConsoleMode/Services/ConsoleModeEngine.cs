@@ -1,4 +1,5 @@
 using ConsoleMode.Engine;
+using ConsoleMode.Features.Display.Profiles;
 using ConsoleMode.Infrastructure;
 
 namespace ConsoleMode.Services;
@@ -25,6 +26,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
 
     private AppSettings _settings;
     private ILauncherProvider _launcher;
+    private readonly ProfileStore _profiles;
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
 
@@ -48,9 +50,10 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
     private EngineState _state;
     private bool _disposed;
 
-    public ConsoleModeEngine(AppSettings settings, Dictionary<string, string> rules)
+    public ConsoleModeEngine(AppSettings settings, Dictionary<string, string> rules, ProfileStore profiles)
     {
         _settings = settings;
+        _profiles = profiles;
         _launcher = LauncherRegistry.Get(settings.Launcher);
         _monitoringEnabled = settings.MonitoringEnabled;
         _ruleIndex.Update(rules);
@@ -492,7 +495,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
 
             var profileName = ProfileDisplayName(target.Value.Profile);
 
-            if (!DisplayProfileStore.Exists(target.Value.Profile))
+            if (!_profiles.Exists(target.Value.Profile))
             {
                 AppLogger.Warn($"Game profile not found: {profileName}");
                 _activeGameProfile = target.Value.Profile;
@@ -503,7 +506,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
             }
 
             AppLogger.Info($"Game detected: {target.Value.Key} - applying profile {profileName}.");
-            if (!DisplayProfileStore.TryApply(target.Value.Profile, out var gameProfileError))
+            if (!_profiles.TryApply(target.Value.Profile, out var gameProfileError))
             {
                 AppLogger.Warn($"Failed to apply game profile '{profileName}': {gameProfileError}");
             }
@@ -518,7 +521,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         {
             var consoleProfileName = ProfileDisplayName(_settings.ConsoleMode);
             AppLogger.Info($"Game exited - restoring profile {consoleProfileName}.");
-            if (!DisplayProfileStore.TryApply(_settings.ConsoleMode, out var restoreError))
+            if (!_profiles.TryApply(_settings.ConsoleMode, out var restoreError))
             {
                 AppLogger.Warn($"Failed to restore console profile '{consoleProfileName}': {restoreError}");
             }
@@ -570,7 +573,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
 
         _consoleProfileMissingWarned = false;
 
-        if (!DisplayProfileStore.Exists(_settings.ConsoleMode))
+        if (!_profiles.Exists(_settings.ConsoleMode))
         {
             AppLogger.Warn($"Console mode profile not found: {ProfileDisplayName(_settings.ConsoleMode)}. Create it on the Profiles tab.");
             return false;
@@ -582,13 +585,13 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
             return false;
         }
 
-        var desktopRefreshed = DisplayProfileStore.RefreshDesktopProfile(_settings, out var desktopSnapshot);
+        var desktopRefreshed = _profiles.RefreshDesktopProfile(_settings, out var desktopSnapshot);
         if (desktopSnapshot is not null)
         {
             _desktopProfileSnapshot = desktopSnapshot;
         }
 
-        if (!desktopRefreshed && !DisplayProfileStore.Exists(DisplayProfileStore.DesktopProfileId))
+        if (!desktopRefreshed && !_profiles.Exists(ProfileStore.DesktopProfileId))
         {
             AppLogger.Warn("Console Mode is blocked: the current desktop layout could not be saved and no Desktop profile exists.");
             return false;
@@ -638,7 +641,7 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
 
         var consoleProfileName = ProfileDisplayName(_settings.ConsoleMode);
         AppLogger.Info($"Applying profile: {consoleProfileName}");
-        if (!DisplayProfileStore.TryApply(_settings.ConsoleMode, out var consoleProfileError))
+        if (!_profiles.TryApply(_settings.ConsoleMode, out var consoleProfileError))
         {
             AppLogger.Warn($"Failed to apply console profile '{consoleProfileName}': {consoleProfileError}");
             return false;
@@ -685,12 +688,12 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
 
         var desktopProfileName = ProfileDisplayName(_settings.DesktopMode);
         AppLogger.Info($"Applying profile: {desktopProfileName}");
-        var desktopApplied = DisplayProfileStore.TryApply(_settings.DesktopMode, out var desktopProfileError);
+        var desktopApplied = _profiles.TryApply(_settings.DesktopMode, out var desktopProfileError);
 
         if (!desktopApplied && _desktopProfileSnapshot is not null)
         {
             AppLogger.Warn($"Desktop profile '{desktopProfileName}' is unavailable ({desktopProfileError}) - restoring from the last captured layout.");
-            if (DisplayProfileStore.TryRestoreDesktopProfile(_desktopProfileSnapshot, out var restoreError))
+            if (_profiles.TryRestoreDesktopProfile(_desktopProfileSnapshot, out var restoreError))
             {
                 desktopApplied = true;
             }
@@ -731,8 +734,8 @@ public sealed class ConsoleModeEngine : IAsyncDisposable
         await Task.Delay(milliseconds, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string ProfileDisplayName(string reference) =>
-        DisplayProfileStore.GetDisplayName(reference) ?? reference;
+    private string ProfileDisplayName(string reference) =>
+        _profiles.GetDisplayName(reference) ?? reference;
 
     private void PublishState()
     {

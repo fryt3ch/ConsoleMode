@@ -8,5 +8,6 @@ global using System.Threading.Tasks;
 global using Avalonia;
 global using Avalonia.Controls;
 
+global using ConsoleMode.Features.Display.Models;
 global using ConsoleMode.Models;
 global using ConsoleMode.Services;

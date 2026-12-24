@@ -1,6 +1,4 @@
-using ConsoleMode.Services;
-
-namespace ConsoleMode.Models;
+namespace ConsoleMode.Features.Display.Models;
 
 public sealed class MonitorOption
 {

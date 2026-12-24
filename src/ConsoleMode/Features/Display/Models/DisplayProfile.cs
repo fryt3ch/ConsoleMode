@@ -1,4 +1,4 @@
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Features.Display.Models;
 
 public sealed class DisplayProfileFile
 {

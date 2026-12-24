@@ -3,7 +3,8 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:loc="using:ConsoleMode.Localization"
-    xmlns:models="using:ConsoleMode.Models">
+    xmlns:models="using:ConsoleMode.Models"
+    xmlns:display="using:ConsoleMode.Features.Display.Models">
 
     <StackPanel Spacing="10">
 
@@ -46,7 +47,7 @@
                         <ComboBox x:Name="ResolutionCombo" HorizontalAlignment="Stretch"
                                   SelectionChanged="ResolutionCombo_SelectionChanged">
                             <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="models:DisplayModeOption">
+                                <DataTemplate x:DataType="display:DisplayModeOption">
                                     <TextBlock Text="{Binding ResolutionText}" />
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
@@ -59,7 +60,7 @@
                         <ComboBox x:Name="RefreshCombo" HorizontalAlignment="Stretch"
                                   SelectionChanged="RefreshCombo_SelectionChanged">
                             <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="models:DisplayModeOption">
+                                <DataTemplate x:DataType="display:DisplayModeOption">
                                     <TextBlock Text="{Binding RefreshText}" />
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>

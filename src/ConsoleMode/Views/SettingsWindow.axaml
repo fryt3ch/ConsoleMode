@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:loc="using:ConsoleMode.Localization"
     xmlns:models="using:ConsoleMode.Models"
+    xmlns:display="using:ConsoleMode.Features.Display.Models"
     xmlns:services="using:ConsoleMode.Services"
     xmlns:views="using:ConsoleMode.Views"
     Title="{Binding [WindowTitle], Source={x:Static loc:Localizer.Instance}}"
@@ -374,7 +375,7 @@
                                     <ListBox x:Name="ProfilesList" Background="Transparent" BorderThickness="0"
                                              SelectionChanged="ProfilesList_SelectionChanged">
                                         <ListBox.ItemTemplate>
-                                            <DataTemplate x:DataType="models:ProfileListItem">
+                                            <DataTemplate x:DataType="display:ProfileListItem">
                                                 <Border Background="Transparent" HorizontalAlignment="Stretch">
                                                     <ToolTip.Tip>
                                                         <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" MaxWidth="540" />

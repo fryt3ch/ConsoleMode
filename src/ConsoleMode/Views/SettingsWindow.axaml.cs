@@ -7,6 +7,8 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using ConsoleMode.Features.Display.Monitors;
+using ConsoleMode.Features.Display.Profiles;
 using ConsoleMode.Localization;
 
 namespace ConsoleMode.Views;
@@ -22,6 +24,7 @@ public sealed partial class SettingsWindow : Window
     private readonly Func<Dictionary<string, string>, Task> _onGameRulesChanged;
     private readonly Func<bool, Task<string?>> _onSteamIntroChanged;
     private readonly IEngineStatusProvider _engineStatus;
+    private readonly ProfileStore _profiles;
     private readonly Dictionary<string, string> _allRules;
     private readonly ConcurrentQueue<string> _logQueue = new();
     private readonly List<string> _logLines = new();
@@ -35,7 +38,7 @@ public sealed partial class SettingsWindow : Window
     private static readonly TimeSpan PlayniteDetectionInterval = TimeSpan.FromSeconds(10);
 
     private AppSettings _working;
-    private DisplayProfileStore.ProfileSnapshot? _profileSnapshot;
+    private ProfileSnapshot? _profileSnapshot;
     private CancellationTokenSource? _autoSaveCts;
     private bool _autoSavePending;
     private long _lastProfilesRefreshTick;
@@ -100,9 +103,11 @@ public sealed partial class SettingsWindow : Window
         Func<Task> onToggleMonitoring,
         Func<Dictionary<string, string>, Task> onGameRulesChanged,
         Func<bool, Task<string?>> onSteamIntroChanged,
-        IEngineStatusProvider engineStatus)
+        IEngineStatusProvider engineStatus,
+        ProfileStore profiles)
     {
         _working = settings;
+        _profiles = profiles;
         _allRules = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         if (settings.GameProfiles is not null)
@@ -515,7 +520,7 @@ public sealed partial class SettingsWindow : Window
 
     private static void UpdateProfileCombo(
         ComboBox combo,
-        DisplayProfileStore.ProfileSnapshot snapshot,
+        ProfileSnapshot snapshot,
         string? fallbackReference = null)
     {
         var profiles = snapshot.Names;
@@ -965,7 +970,7 @@ public sealed partial class SettingsWindow : Window
 
         try
         {
-            var snapshot = await Task.Run(DisplayProfileStore.CaptureSnapshot).ConfigureAwait(true);
+            var snapshot = await Task.Run(_profiles.CaptureSnapshot).ConfigureAwait(true);
             if (_isClosed)
             {
                 return;
@@ -1023,7 +1028,7 @@ public sealed partial class SettingsWindow : Window
 
                 var (snapshot, items, usedByGames) = await Task.Run(() =>
                 {
-                    var profileSnapshot = DisplayProfileStore.CaptureSnapshot();
+                    var profileSnapshot = _profiles.CaptureSnapshot();
                     var profileItems = profileSnapshot.GetItems().ToList();
                     var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -1114,7 +1119,7 @@ public sealed partial class SettingsWindow : Window
     private void UpdateComboProfileTooltip(
         ComboBox combo,
         string fallback,
-        DisplayProfileStore.ProfileSnapshot snapshot)
+        ProfileSnapshot snapshot)
     {
         var profile = GetComboText(combo, fallback);
         var summary = string.IsNullOrWhiteSpace(profile)
@@ -1182,7 +1187,7 @@ public sealed partial class SettingsWindow : Window
 
         try
         {
-            var monitors = await Task.Run(MonitorDisplayService.GetMonitors);
+            var monitors = await Task.Run(MonitorCatalog.GetMonitors);
             if (_isClosed)
             {
                 return;
@@ -1195,7 +1200,7 @@ public sealed partial class SettingsWindow : Window
             {
                 _layoutInitialized = true;
                 var draft = await Task.Run(() =>
-                    MonitorDisplayService.TryCaptureCurrent(out var current) ? current : null).ConfigureAwait(true);
+                    MonitorLayoutCapture.TryCaptureCurrent(out var current) ? current : null).ConfigureAwait(true);
                 if (_isClosed)
                 {
                     return;
@@ -1523,7 +1528,7 @@ public sealed partial class SettingsWindow : Window
 
     private void LoadProfileIntoEditor(string id, bool asCopy)
     {
-        if (!DisplayProfileStore.TryGetMonitorProfile(id, out var profile) || profile is null)
+        if (!_profiles.TryGetMonitorProfile(id, out var profile) || profile is null)
         {
             SetStatus(Localizer.Get("ProfileReadFailed"), isError: true);
             return;
@@ -1596,7 +1601,7 @@ public sealed partial class SettingsWindow : Window
         var candidate = Localizer.Format("ProfileCopyName", baseName);
         var index = 2;
 
-        while (DisplayProfileStore.Exists(candidate))
+        while (_profiles.Exists(candidate))
         {
             candidate = Localizer.Format("ProfileCopyNameNumbered", baseName, index);
             index++;
@@ -1657,7 +1662,7 @@ public sealed partial class SettingsWindow : Window
             return false;
         }
 
-        if (!DisplayProfileStore.TrySave(_editingId, ProfileNameBox.Text, draft, out savedId, out var errorKey))
+        if (!_profiles.TrySave(_editingId, ProfileNameBox.Text, draft, out savedId, out var errorKey))
         {
             SetStatus(Localizer.Get(errorKey ?? "ProfileSaveFailed"), isError: true);
             return false;
@@ -1729,7 +1734,7 @@ public sealed partial class SettingsWindow : Window
             return;
         }
 
-        if (DisplayProfileStore.TryDelete(selected.Id, out var errorKey))
+        if (_profiles.TryDelete(selected.Id, out var errorKey))
         {
             SetStatus(Localizer.Get("ProfileDeleted"), isError: false);
 
@@ -1774,7 +1779,7 @@ public sealed partial class SettingsWindow : Window
 
             var success = await Task.Run(() =>
             {
-                if (!MonitorDisplayService.TryCaptureCurrent(out var captured) || captured is null)
+                if (!MonitorLayoutCapture.TryCaptureCurrent(out var captured) || captured is null)
                 {
                     errorKey = "ProfileCaptureFailed";
                     return false;
@@ -1783,7 +1788,7 @@ public sealed partial class SettingsWindow : Window
                 previousDisplay = captured;
                 previousAudio = AudioSwitchService.GetDefaultOutput();
 
-                if (DisplayProfileStore.TryApplyDraft(profile, out var applyError))
+                if (_profiles.TryApplyDraft(profile, out var applyError))
                 {
                     return true;
                 }
@@ -1863,7 +1868,7 @@ public sealed partial class SettingsWindow : Window
             success = false;
             AppLogger.Warn("Cannot revert the temporary display configuration: the previous layout was not captured.");
         }
-        else if (!MonitorDisplayService.TryApply(previousDisplay, out var displayError))
+        else if (!MonitorLayoutApplier.TryApply(previousDisplay, out var displayError))
         {
             success = false;
             AppLogger.Warn($"Failed to revert the temporary display configuration ({displayError}).");
@@ -1899,12 +1904,12 @@ public sealed partial class SettingsWindow : Window
         await _saveGate.WaitAsync();
 
         var previous = _working.ConsoleMode;
-        var displayName = DisplayProfileStore.GetDisplayName(savedId) ?? ProfileNameBox.Text?.Trim() ?? savedId;
+        var displayName = _profiles.GetDisplayName(savedId) ?? ProfileNameBox.Text?.Trim() ?? savedId;
 
         try
         {
             _working.ConsoleMode = savedId;
-            _working.DesktopMode = DisplayProfileStore.DesktopProfileId;
+            _working.DesktopMode = ProfileStore.DesktopProfileId;
 
             if (await PersistAsync())
             {
@@ -1987,7 +1992,7 @@ public sealed partial class SettingsWindow : Window
         var used = GetGameUsedProfiles();
         AddProfileReference(used, _working.ConsoleMode);
         AddProfileReference(used, _working.DesktopMode);
-        AddProfileReference(used, DisplayProfileStore.DesktopProfileId);
+        AddProfileReference(used, ProfileStore.DesktopProfileId);
         return used;
     }
 
@@ -2003,19 +2008,19 @@ public sealed partial class SettingsWindow : Window
         return used;
     }
 
-    private static void AddProfileReference(HashSet<string> used, string? profile)
+    private void AddProfileReference(HashSet<string> used, string? profile)
     {
         if (string.IsNullOrWhiteSpace(profile))
         {
             return;
         }
 
-        used.Add(DisplayProfileStore.ResolveId(profile) ?? profile.Trim());
+        used.Add(_profiles.ResolveId(profile) ?? profile.Trim());
     }
 
     private bool IsProfileInUse(string id)
     {
-        var normalized = DisplayProfileStore.ResolveId(id) ?? id;
+        var normalized = _profiles.ResolveId(id) ?? id;
         return GetUsedProfiles().Contains(normalized);
     }
 
@@ -2190,11 +2195,11 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
-    private static RuleBuildResult BuildRuleItems(
+    private RuleBuildResult BuildRuleItems(
         Dictionary<string, string> rules,
         AppSettings settings)
     {
-        var snapshot = DisplayProfileStore.CaptureSnapshot();
+        var snapshot = _profiles.CaptureSnapshot();
         var normalized = new Dictionary<string, string>(rules.Count, StringComparer.OrdinalIgnoreCase);
         var items = new List<GameRuleItem>(rules.Count);
 
@@ -2726,7 +2731,7 @@ public sealed partial class SettingsWindow : Window
     {
         ClearStatus();
 
-        DisplayProfileStore.InvalidateSummaryCache();
+        _profiles.InvalidateSummaryCache();
         RefreshProfiles();
         RefreshProfileList();
 
@@ -2758,14 +2763,14 @@ public sealed partial class SettingsWindow : Window
             return;
         }
 
-        var profileId = DisplayProfileStore.ResolveId(profile);
+        var profileId = _profiles.ResolveId(profile);
         if (profileId is null)
         {
             SetStatus(Localizer.Format("ProfileNotFound", profile), isError: true);
             return;
         }
 
-        var profileName = DisplayProfileStore.GetDisplayName(profileId) ?? profile;
+        var profileName = _profiles.GetDisplayName(profileId) ?? profile;
 
         string key;
         var manual = ManualProcessBox.Text?.Trim() ?? string.Empty;
@@ -2943,7 +2948,7 @@ public sealed partial class SettingsWindow : Window
 
         var consoleReference = _working.ConsoleMode?.Trim() ?? string.Empty;
         settings.ConsoleMode = _profileSnapshot?.ResolveId(consoleReference) ?? consoleReference;
-        settings.DesktopMode = DisplayProfileStore.DesktopProfileId;
+        settings.DesktopMode = ProfileStore.DesktopProfileId;
 
         settings.Launcher = LauncherCombo.SelectedIndex == 1 ? LauncherIds.Playnite : LauncherIds.Steam;
 

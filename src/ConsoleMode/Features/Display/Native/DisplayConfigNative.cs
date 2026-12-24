@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace ConsoleMode.Services;
+namespace ConsoleMode.Features.Display.Native;
 
 internal static class DisplayConfigNative
 {

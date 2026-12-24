@@ -1,4 +1,4 @@
-namespace ConsoleMode.Models;
+namespace ConsoleMode.Features.Display.Models;
 
 public sealed class ProfileListItem
 {

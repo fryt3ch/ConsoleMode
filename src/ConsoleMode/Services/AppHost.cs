@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
+using ConsoleMode.Features.Display.Profiles;
 using ConsoleMode.Localization;
 using ConsoleMode.Tray;
 using ConsoleMode.Views;
@@ -12,6 +13,7 @@ public sealed class AppHost : IEngineStatusProvider
     private readonly IClassicDesktopStyleApplicationLifetime _desktop;
 
     private AppSettings _settings = new();
+    private ProfileStore _profiles = null!;
     private ConsoleModeEngine? _engine;
     private TrayIconService? _tray;
     private SettingsWindow? _settingsWindow;
@@ -53,10 +55,11 @@ public sealed class AppHost : IEngineStatusProvider
         var startupSettings = _settings.Clone();
         _ = Task.Run(() => SteamIntroService.ApplyStartupState(startupSettings.DisableBigPictureIntro));
 
-        DisplayProfileStore.MigrateLegacyProfiles();
+        _profiles = new ProfileStore();
+        _profiles.MigrateLegacyProfiles();
 
-        var settingsChanged = DisplayProfileStore.EnsureDesktopProfile(_settings);
-        if (DisplayProfileStore.NormalizeSettingsReferences(_settings))
+        var settingsChanged = _profiles.EnsureDesktopProfile(_settings);
+        if (_profiles.NormalizeSettingsReferences(_settings))
         {
             settingsChanged = true;
         }
@@ -66,18 +69,18 @@ public sealed class AppHost : IEngineStatusProvider
             SettingsStore.Save(_settings);
         }
 
-        DisplayProfileStore.LockDesktopProfile();
+        _profiles.LockDesktopProfile();
 
         var willEnterConsole =
             _settings.MonitoringEnabled &&
             _settings.AutoSwitch &&
-            DisplayProfileStore.Exists(_settings.ConsoleMode) &&
+            _profiles.Exists(_settings.ConsoleMode) &&
             XInput.IsControllerConnected();
         if (_settings.ApplyDesktopOnStart && !willEnterConsole)
         {
             _ = Task.Run(() =>
             {
-                if (DisplayProfileStore.ApplyDesktopIfNeeded(out var error))
+                if (_profiles.ApplyDesktopIfNeeded(out var error))
                 {
                     AppLogger.Info("Applied Desktop profile on startup.");
                 }
@@ -89,7 +92,7 @@ public sealed class AppHost : IEngineStatusProvider
             });
         }
 
-        _engine = new ConsoleModeEngine(_settings, _settings.GameProfiles);
+        _engine = new ConsoleModeEngine(_settings, _settings.GameProfiles, _profiles);
         _engine.StateChanged += OnEngineStateChanged;
 
         _tray = new TrayIconService(_engine, this);
@@ -212,7 +215,8 @@ public sealed class AppHost : IEngineStatusProvider
             ToggleMonitoringAsync,
             SaveGameRulesAsync,
             SetSteamIntroAsync,
-            this);
+            this,
+            _profiles);
 
         window.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow = window;
@@ -405,7 +409,7 @@ public sealed class AppHost : IEngineStatusProvider
             AppLogger.Error("Error while stopping engine", ex);
         }
 
-        DisplayProfileStore.UnlockDesktopProfile();
+        _profiles.UnlockDesktopProfile();
 
         if (_settingsWindow is not null)
         {
